@@ -29,7 +29,8 @@ public class HubitatConfigurable implements Configurable {
     @Override
     public boolean isModified() {
         HubitatSettingsState state = HubitatSettingsState.getInstance();
-        return !Objects.equals(component.getHubs(), state.hubList());
+        return !Objects.equals(component.getHubs(), state.hubList())
+                || component.isCodeCompletion() != state.codeCompletion;
     }
 
     @Override
@@ -42,12 +43,14 @@ public class HubitatConfigurable implements Configurable {
         if (!hubs.contains(state.hubIp)) {
             state.hubIp = hubs.isEmpty() ? "" : hubs.get(0);
         }
+        state.changeCodeCompletion(component.isCodeCompletion());
     }
 
     @Override
     public void reset() {
         HubitatSettingsState state = HubitatSettingsState.getInstance();
         component.setHubs(state.hubList());
+        component.setCodeCompletion(state.codeCompletion);
     }
 
     @Override

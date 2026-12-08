@@ -13,6 +13,12 @@ repositories {
     mavenCentral()
 }
 
+sourceSets {
+    // Hubitat API stubs for code completion (see HubitatStubs). Compiled only to catch mistakes in them; the
+    // plugin ships the .java source, copied into the jar by processResources
+    stubs
+}
+
 dependencies {
     implementation 'com.google.code.gson:gson:2.10.1'
 
@@ -20,6 +26,10 @@ dependencies {
     testImplementation platform('org.junit:junit-bom:5.10.1')
     testImplementation 'org.junit.jupiter:junit-jupiter'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // IntelliJ platform tests (code completion) are JUnit 3/4 style: BasePlatformTestCase
+    testImplementation 'junit:junit:4.13.2'
+    testRuntimeOnly 'org.junit.vintage:junit-vintage-engine'
 }
 
 java {
@@ -31,12 +41,17 @@ java {
 intellij {
     version = '2023.3'   // or match your installed IDE
     type = 'IC'          // IC = IntelliJ Community, IU = Ultimate
-    plugins = []         // you can add dependencies here if needed
+    // code completion (optional at runtime, see plugin.xml)
+    plugins = ['com.intellij.java', 'org.intellij.groovy']
 }
 
 tasks {
     test {
         useJUnitPlatform()
+    }
+    processResources {
+        from(sourceSets.stubs.java) { into 'hubitat-stubs' }
+        dependsOn compileStubsJava
     }
     buildSearchableOptions {
         enabled = false

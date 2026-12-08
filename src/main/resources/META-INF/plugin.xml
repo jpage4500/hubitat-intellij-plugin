@@ -16,6 +16,10 @@
         <li>Detects whether the file is an app or a driver, and remembers your hubs and choice per file</li>
         <li>Quick Install action for a keyboard shortcut: uploads in the background and shows the result as
             a notification, no dialog</li>
+        <li>Code completion, navigation and quick docs for the Hubitat API in apps and drivers: built-ins like
+            <code>log</code>, <code>sendEvent</code> and <code>subscribe</code>, input names as variables, and
+            auto-import for classes like <code>hubitat.device.HubAction</code> (needs the Groovy plugin; can be
+            turned off in <i>Settings → Tools → Hubitat</i>)</li>
         <li>No changes to your code required. Optionally add <code>// hub:</code>, <code>// type:</code> and
             <code>// id:</code> comments to skip the prompts</li>
     </ul>
@@ -26,6 +30,8 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <!-- optional: install works in any IDE; code completion only where Groovy support is installed -->
+    <depends optional="true" config-file="hubitat-groovy.xml">org.intellij.groovy</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <applicationService serviceImplementation="com.jpage4500.hubitat.settings.HubitatSettingsState"/>
