@@ -35,8 +35,10 @@ keep a mixed commit's subject to its user-facing part. The GitHub release also l
 
 ### Tests
 
-JUnit 5 unit tests cover only the source parsing: `HubitatSource`, `AppTypeDetector` and `GroovyText`, which are
-pure text functions with no IntelliJ classes (keep them that way, or they can't be unit tested). Network calls, the
+JUnit 5 unit tests cover the source parsing: `HubitatSource`, `AppTypeDetector` and `GroovyText`, which are
+pure text functions with no IntelliJ classes (keep them that way, or they can't be unit tested). Code completion is
+covered by `HubitatCompletionTest`, an IntelliJ platform test (`BasePlatformTestCase`, JUnit 3 style, run through
+the vintage engine) that loads the plugin and the Groovy plugin in a headless IDE and checks what resolves. Network calls, the
 dialog and settings are untested; check those against a real hub with `runIde`. Sample files with the known traps
 (the `[name: "Netflix"]` map, misleading comments, app keys copied into a driver) are in
 `src/test/resources/samples/`. When a detection or parsing bug is fixed, add the case that broke as a test.
@@ -66,6 +68,8 @@ blocks, not in `plugin.xml`.
 ## Architecture
 
 No tool window, no services beyond persisted settings. `plugin.xml` registers:
+- Code completion, in `hubitat-groovy.xml`: loaded only when the Groovy plugin is (`<depends optional="true">`), so
+  install still works in IDEs without it. See *Code completion* below.
 - `HubitatAction` ("Install to Hubitat", added to `MainToolbarRight`) — always opens the dialog.
 - `HubitatQuickAction` ("Quick Install to Hubitat", in no group, no default shortcut — meant to be bound in
   *Keymap*) — same class with `quickInstall = true`: skips the dialog when hub IP + type are already known.
@@ -128,6 +132,27 @@ Note the endpoint asymmetry: update uses `/device/…` while create uses `/drive
 
 If no `id:` is in the source, `lookupAppId()` fetches the list and matches on exact `name` + `namespace`; a miss falls
 through to `installApp()` rather than erroring, which is what makes "just hit Install on a brand-new file" work.
+
+### Code completion
+
+Hubitat's API (`log`, `sendEvent()`, `input()`, `hubitat.device.HubAction`…) comes from stubs: `.java` files in
+`src/stubs/java`, compiled by the `stubs` source set only to catch mistakes, and copied as **source** into the plugin
+jar under `/hubitat-stubs` (outside any package path, so the plugin's class loader never sees them). Nothing is
+written to the user's project, and nothing runs: no GDSL. The `com.jpage4500.hubitat.stubs` classes (`CommonApi`,
+`DriverApi`, `AppApi`) aren't real Hubitat classes; their fields and methods are what a script can use without an
+import. Fields become properties (`log.debug`); closures are typed `Object` so the stubs don't need Groovy.
+
+All in `completion/`:
+- `HubitatFileKind` — per-file (cached) NONE / DRIVER / APP / UNKNOWN, using `parseDefinition()` and the same
+  detection order as the installer; picks which API classes apply (UNKNOWN gets both).
+- `HubitatStubsElementFinder` — finds stub classes/packages by path. **Required**: IntelliJ only builds its class
+  index for `.java` files in project source roots, so stubs in a library are never found through the index.
+- `HubitatResolveScopeEnlarger` — adds the stubs to the resolve scope of Hubitat files only (so imports resolve
+  there and nowhere else). The element finder only answers for scopes that contain the stubs.
+- `HubitatMembersContributor` (`org.intellij.groovy.membersContributor`) — offers the API classes' own fields and
+  methods as members of the script class, honouring the processor's name/kind hints.
+- `HubitatStubsLibraryProvider` — shows the stubs under *External Libraries* so opening one is treated as library
+  code.
 
 ### Supporting pieces
 

@@ -1,0 +1,160 @@
+package com.jpage4500.hubitat.completion;
+
+import com.intellij.openapi.projectRoots.JavaSdk;
+import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiDocCommentOwner;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiMember;
+import com.intellij.psi.PsiPolyVariantReference;
+import com.intellij.psi.PsiReference;
+import com.intellij.psi.ResolveResult;
+import com.intellij.testFramework.LightProjectDescriptor;
+import com.intellij.testFramework.fixtures.BasePlatformTestCase;
+import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+
+import java.util.List;
+
+/**
+ * Code completion against a real (headless) IntelliJ with the Groovy plugin: stubs resolve in Hubitat files, the
+ * right API per app/driver, nothing in other Groovy files.
+ */
+public class HubitatCompletionTest extends BasePlatformTestCase {
+    /** a real JDK: the default mock JDK isn't in the IDE distribution */
+    private static final LightProjectDescriptor DESCRIPTOR = new DefaultLightProjectDescriptor(
+            () -> JavaSdk.getInstance().createJdk("jdk", System.getProperty("java.home"), false));
+
+    private static final String DRIVER = """
+            import hubitat.device.HubAction
+            import hubitat.device.Protocol
+
+            metadata {
+                definition(name: "Test Driver", namespace: "test") {
+                    capability "Switch"
+                    command "launchApp", [[name: "app", type: "STRING"]]
+                }
+                preferences {
+                    input name: "debugLog", type: "bool", title: "Debug logging"
+                }
+            }
+
+            def on() {
+                %s
+            }
+            """;
+
+    private static final String APP = """
+            definition(name: "Test App", namespace: "test", author: "me", description: "x", category: "", iconUrl: "")
+
+            preferences {
+                page(name: "mainPage", title: "Main", install: true) {
+                    section {
+                        input "switches", "capability.switch", title: "Switches", multiple: true
+                    }
+                }
+            }
+
+            def installed() {
+                %s
+            }
+            """;
+
+    @Override
+    protected LightProjectDescriptor getProjectDescriptor() {
+        return DESCRIPTOR;
+    }
+
+    public void testDriverBuiltins() {
+        assertResolvesTo(DRIVER, "send<caret>Event(name: \"switch\", value: \"on\")", "DriverApi");
+        assertResolvesTo(DRIVER, "lo<caret>g.debug \"on\"", "CommonApi");
+        assertResolvesTo(DRIVER, "log.deb<caret>ug \"on\"", "Log");
+        assertResolvesTo(DRIVER, "runI<caret>n(5, \"refresh\")", "CommonApi");
+        assertResolvesTo(DRIVER, "device.currentVal<caret>ue(\"switch\")", "DeviceWrapper");
+        assertResolvesTo(DRIVER, "def x = settin<caret>gs.debugLog", "CommonApi");
+    }
+
+    public void testDriverMetadataDsl() {
+        assertResolvesTo(DRIVER.replace("capability \"Switch\"", "capab<caret>ility \"Switch\""), "", "DriverApi");
+        assertResolvesTo(DRIVER.replace("input name:", "inp<caret>ut name:"), "", "CommonApi");
+    }
+
+    public void testImportsResolve() {
+        assertResolvesTo(DRIVER.replace("import hubitat.device.HubAction", "import hubitat.device.Hub<caret>Action"), "",
+                "HubAction");
+        assertResolvesTo(DRIVER, "sendHubCommand(new HubAction(\"x\", Protocol.L<caret>AN))", "Protocol");
+    }
+
+    public void testAppBuiltins() {
+        assertResolvesTo(APP, "subscr<caret>ibe(switches, \"switch.on\", \"handler\")", "AppApi");
+        assertResolvesTo(APP, "atomicSt<caret>ate.count = 1", "AppApi");
+        assertResolvesTo(APP, "unsched<caret>ule()", "CommonApi");
+        // app vs driver: a driver-only call doesn't resolve in an app
+        assertNull(resolve("app.groovy", APP.formatted("send<caret>Event(name: \"x\", value: 1)")));
+    }
+
+    public void testCompletion() {
+        myFixture.configureByText("driver.groovy", DRIVER.formatted("sendE<caret>"));
+        myFixture.completeBasic();
+        List<String> strings = myFixture.getLookupElementStrings();
+        // a single match is inserted without showing a list
+        if (strings == null) {
+            assertTrue(myFixture.getEditor().getDocument().getText().contains("sendEvent"));
+        } else {
+            assertContainsElements(strings, "sendEvent");
+        }
+
+        myFixture.configureByText("driver2.groovy", DRIVER.formatted("subscr<caret>"));
+        myFixture.completeBasic();
+        List<String> driverStrings = myFixture.getLookupElementStrings();
+        if (driverStrings != null) assertDoesntContain(driverStrings, "subscribe");
+    }
+
+    public void testJavadoc() {
+        PsiElement element = resolve("driver.groovy", DRIVER.formatted("send<caret>Event(name: \"switch\", value: \"on\")"));
+        assertInstanceOf(element, PsiDocCommentOwner.class);
+        assertNotNull("stub Javadoc", ((PsiDocCommentOwner) element.getNavigationElement()).getDocComment());
+    }
+
+    /** a plain Groovy file (no definition(..)) gets nothing */
+    public void testOtherGroovyFilesUntouched() {
+        String script = """
+                import hubitat.device.HubAction
+                def run() {
+                    %s
+                }
+                """;
+        assertNull(resolve("plain.groovy", script.formatted("send<caret>Event(name: \"x\", value: 1)")));
+        assertNull(resolve("plain2.groovy", script.replace("Hub", "Hub<caret>").formatted("")));
+    }
+
+    private void assertResolvesTo(String template, String body, String expectedClass) {
+        String fileName = (template == APP ? "app" : "driver") + getTestName(false) + ".groovy";
+        String text = template.contains("%s") ? template.formatted(body) : template;
+        PsiElement element = resolve(fileName, text);
+        assertNotNull("unresolved: " + caretLine(text), element);
+        if (expectedClass == null) return;
+        PsiClass owner = element instanceof PsiClass ? (PsiClass) element : ((PsiMember) element).getContainingClass();
+        assertNotNull(owner);
+        assertEquals(expectedClass, owner.getName());
+    }
+
+    private static String caretLine(String text) {
+        for (String line : text.split("\n")) {
+            if (line.contains("<caret>")) return line.trim();
+        }
+        return text;
+    }
+
+    private PsiElement resolve(String fileName, String text) {
+        myFixture.configureByText(fileName, text);
+        PsiReference ref = myFixture.getFile().findReferenceAt(myFixture.getCaretOffset());
+        if (ref == null) return null;
+        if (ref instanceof PsiPolyVariantReference) {
+            ResolveResult[] results = ((PsiPolyVariantReference) ref).multiResolve(false);
+            for (ResolveResult result : results) {
+                if (result.isValidResult() && result.getElement() != null) return result.getElement();
+            }
+            return null;
+        }
+        return ref.resolve();
+    }
+}

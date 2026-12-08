@@ -1,0 +1,11 @@
+<!-- code completion for Hubitat apps/drivers; only loaded when the Groovy plugin is (see plugin.xml) -->
+<idea-plugin>
+    <extensions defaultExtensionNs="com.intellij">
+        <additionalLibraryRootsProvider implementation="com.jpage4500.hubitat.completion.HubitatStubsLibraryProvider"/>
+        <java.elementFinder implementation="com.jpage4500.hubitat.completion.HubitatStubsElementFinder"/>
+        <resolveScopeEnlarger implementation="com.jpage4500.hubitat.completion.HubitatResolveScopeEnlarger"/>
+    </extensions>
+    <extensions defaultExtensionNs="org.intellij.groovy">
+        <membersContributor implementation="com.jpage4500.hubitat.completion.HubitatMembersContributor"/>
+    </extensions>
+</idea-plugin>

@@ -46,6 +46,19 @@ public final class AppTypeDetector {
     }
 
     /**
+     * every check in order, without the user's remembered pick (see HubitatAction.detectType): type comment, then
+     * the code, then the path
+     *
+     * @param definition contents of definition(..), from parseDefinition()
+     */
+    public static Boolean detect(String text, String definition, String filePath) {
+        Boolean isApp = fromTypeComment(HubitatSource.parseComment(text, "type"));
+        if (isApp == null) isApp = fromSource(text, definition);
+        if (isApp == null) isApp = fromPath(filePath);
+        return isApp;
+    }
+
+    /**
      * the user's own "type:" comment value: app, device, driver
      */
     public static Boolean fromTypeComment(String type) {

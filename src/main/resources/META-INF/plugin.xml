@@ -26,6 +26,8 @@
     ]]></description>
 
     <depends>com.intellij.modules.platform</depends>
+    <!-- optional: install works in any IDE; code completion only where Groovy support is installed -->
+    <depends optional="true" config-file="hubitat-groovy.xml">org.intellij.groovy</depends>
 
     <extensions defaultExtensionNs="com.intellij">
         <applicationService serviceImplementation="com.jpage4500.hubitat.settings.HubitatSettingsState"/>
