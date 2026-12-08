@@ -36,9 +36,11 @@ JUnit 5 unit tests cover only the source parsing: `HubitatSource`, `AppTypeDetec
 pure text functions with no IntelliJ classes (keep them that way, or they can't be unit tested). Network calls, the
 dialog and settings are untested; check those against a real hub with `runIde`. Sample files with the known traps
 (the `[name: "Netflix"]` map, misleading comments, app keys copied into a driver) are in
-`src/test/resources/samples/`. When a detection or parsing bug is fixed, add the case that broke as a test. The
-release workflow runs `./gradlew test` before `buildPlugin`, so a failing test blocks a release. There is no lint
-task beyond `javac`.
+`src/test/resources/samples/`. When a detection or parsing bug is fixed, add the case that broke as a test.
+
+`.github/workflows/test.yml` runs `./gradlew build` (compile + tests) on every pull request and uploads the HTML
+test report when it fails. The release workflow also runs `./gradlew test` before `buildPlugin`, so a failing test
+blocks a release. There is no lint task beyond `javac`.
 
 ### Debugging
 
