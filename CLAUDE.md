@@ -28,7 +28,10 @@ runs Ant's `Javac2`, and Ant has a legacy code path for vendor "Microsoft" that 
 Point `JAVA_HOME` / IntelliJ's *Gradle JVM* at JBR, Temurin, etc. CI (Temurin) is unaffected.
 
 `scripts/change-notes.sh` prints the HTML "What's New" from commit subjects since the previous release tag; CI passes it
-via `-PchangeNotesFile=...`. Commit subjects therefore become user-visible release notes.
+via `-PchangeNotesFile=...`. Commit subjects therefore become user-visible release notes. Commits that users
+shouldn't see (CI, tests, build, docs) start with `ci:`, `test:`, `build:`, `docs:` or `chore:` and are left out;
+keep a mixed commit's subject to its user-facing part. The GitHub release also lists merged PR titles
+(`generate_release_notes`), so PR titles are user-visible too.
 
 ### Tests
 
