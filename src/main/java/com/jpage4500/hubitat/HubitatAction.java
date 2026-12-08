@@ -7,6 +7,8 @@ import com.intellij.openapi.editor.Document;
 import com.intellij.openapi.editor.Editor;
 import com.intellij.openapi.fileEditor.FileDocumentManager;
 import com.intellij.openapi.fileEditor.FileEditorManager;
+import com.intellij.openapi.progress.ProgressIndicator;
+import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFile;
@@ -53,8 +55,15 @@ public class HubitatAction extends AnAction {
     /** cache of key -> pattern used by parseValue() */
     private static final Map<String, Pattern> keyPatternMap = new ConcurrentHashMap<>();
 
+    /** true = quick install (keymap-only action): skip the dialog when the hub and type are already known */
+    private final boolean quickInstall;
+
     public HubitatAction() {
-        super("Install to Hubitat");
+        this(false);
+    }
+
+    protected HubitatAction(boolean quickInstall) {
+        this.quickInstall = quickInstall;
     }
 
     public static class DriverDetails {
@@ -148,52 +157,107 @@ public class HubitatAction extends AnAction {
             }
         }
 
-        HubitatInstallDialog dialog = new HubitatInstallDialog(project, details.hubIp, details.isApp);
+        // quick install: nothing to ask the user - skip the dialog
+        if (quickInstall && details.isApp != null && TextUtils.isValidIp(details.hubIp)) {
+            installInBackground(project, details, filePath);
+        } else {
+            showDialog(project, details, filePath, null);
+        }
+    }
+
+    /**
+     * prompt for hub IP + type; the dialog also shows install progress
+     *
+     * @param results text to pre-fill the Results area with (eg: a failed quick install), or null
+     */
+    private void showDialog(Project project, DriverDetails details, String filePath, String results) {
+        HubitatSettingsState state = HubitatSettingsState.getInstance();
+        List<String> hubs = state != null ? state.hubList() : List.of();
+        HubitatInstallDialog dialog = new HubitatInstallDialog(project, hubs, details.hubIp, details.isApp);
+        if (TextUtils.notEmpty(results)) dialog.setResult(results);
         dialog.setListener((selectedIp, selectedIsApp) -> {
             if (selectedIsApp == null) {
                 dialog.addResult("Select an app/driver type to continue");
                 log.warn("app/driver not selected ");
                 return false;
-            } else if (!isValidIp(selectedIp)) {
+            } else if (!TextUtils.isValidIp(selectedIp)) {
                 dialog.addResult("Invalid IP address");
                 log.warn("Invalid IP address: {}", selectedIp);
                 return false;
             }
             details.hubIp = selectedIp;
             details.isApp = selectedIsApp;
-            // new session (cookie store) per install; the hub IP may have changed
-            details.networkHelper = new NetworkHelper();
-
-            if (state != null) {
-                // save IP address for future use
-                state.hubIp = selectedIp;
-                // save path -> app/driver type
-                state.setPathToApp(filePath, selectedIsApp);
-            }
-
-            // get app/driver id from comments:
-            // id: 1711
-            String idStr = parseComment(details.text, "id");
-            if (TextUtils.notEmpty(idStr)) {
-                int id = TextUtils.getNumberInt(idStr, 0);
-                if (id > 0) details.appId = id;
-            }
-            log.debug("actionPerformed: GO: {}", GsonHelper.toJson(details));
+            saveSelection(details, filePath);
 
             // run network requests on background thread
-            new Thread(() -> {
-                if (details.appId == null || details.appId <= 0) {
-                    // lookup existing app/driver by name/namespace
-                    log.debug("actionPerformed: looking up ID: {}", GsonHelper.toJson(details));
-                    lookupAppId(dialog, details);
-                } else {
-                    log.debug("actionPerformed: updating: {}", GsonHelper.toJson(details));
-                    updateApp(dialog, details);
-                }
-            }).start();
+            new Thread(() -> install(dialog, details)).start();
             return true;
         });
         dialog.show();
+    }
+
+    /**
+     * install without a dialog: progress in the status bar, result as a notification
+     * NOTE: a failure offers to open the dialog (pre-filled with the results) so the IP/type can be fixed
+     */
+    private void installInBackground(Project project, DriverDetails details, String filePath) {
+        log.debug("installInBackground: {}", GsonHelper.toJson(details));
+        saveSelection(details, filePath);
+        new Task.Backgroundable(project, "Installing to Hubitat", false) {
+            private QuickInstallProgress progress;
+
+            @Override
+            public void run(@NotNull ProgressIndicator indicator) {
+                indicator.setIndeterminate(true);
+                progress = new QuickInstallProgress(project, details, indicator,
+                        results -> showDialog(project, details, filePath, results));
+                install(progress, details);
+            }
+
+            @Override
+            public void onThrowable(@NotNull Throwable error) {
+                log.error("installInBackground: {}", error.getMessage(), error);
+                if (progress != null) progress.failed(error);
+            }
+        }.queue();
+    }
+
+    /**
+     * remember the hub (default + dropdown list) and this file's app/driver type
+     * NOTE: call on the EDT
+     */
+    private void saveSelection(DriverDetails details, String filePath) {
+        HubitatSettingsState state = HubitatSettingsState.getInstance();
+        if (state == null) return;
+        state.useHub(details.hubIp);
+        state.setPathToApp(filePath, details.isApp);
+    }
+
+    /**
+     * update (or install) the app/driver; runs on a background thread and reports through progress
+     */
+    private void install(InstallProgress progress, DriverDetails details) {
+        // new session (cookie store) per install; the hub IP may have changed
+        details.networkHelper = new NetworkHelper();
+
+        // get app/driver id from comments:
+        // id: 1711
+        // NOTE: reset on every attempt - an ID looked up on one hub is meaningless on another
+        details.appId = null;
+        String idStr = parseComment(details.text, "id");
+        if (TextUtils.notEmpty(idStr)) {
+            int id = TextUtils.getNumberInt(idStr, 0);
+            if (id > 0) details.appId = id;
+        }
+
+        if (details.appId == null) {
+            // lookup existing app/driver by name/namespace
+            log.debug("install: looking up ID: {}", GsonHelper.toJson(details));
+            lookupAppId(progress, details);
+        } else {
+            log.debug("install: updating: {}", GsonHelper.toJson(details));
+            updateApp(progress, details);
+        }
     }
 
     /**
@@ -234,7 +298,7 @@ public class HubitatAction extends AnAction {
         return null;
     }
 
-    private boolean installApp(HubitatInstallDialog dialog, DriverDetails details) {
+    private boolean installApp(InstallProgress progress, DriverDetails details) {
         // TODO: prompt user to confirm install of new app/driver
         // this could be a new app/driver; prompt user to install
 //        String driverType = details.isApp ? "app" : "device driver";
@@ -267,35 +331,35 @@ public class HubitatAction extends AnAction {
         request.source = details.text;
 
         NetworkHelper.HttpResponse response = details.networkHelper.postRequest(urlStr, GsonHelper.toJson(request), headers);
-        return handleResult(dialog, response);
+        return handleResult(progress, response);
     }
 
-    private boolean updateApp(HubitatInstallDialog dialog, DriverDetails details) {
+    private boolean updateApp(InstallProgress progress, DriverDetails details) {
         String type = details.isApp ? "/app" : "/device";
-        dialog.addResult("\uD83D\uDD39 Updating " + typeName(details) + " on Hubitat...");
+        progress.addResult("\uD83D\uDD39 Updating " + typeName(details) + " on Hubitat...");
 
         // POST /device/ideUpdate?id=885 HTTP/1.1
         String urlStr = "http://" + details.hubIp + type + "/ideUpdate?id=" + details.appId;
         Map<String, String> headers = getHeaders(details);
         NetworkHelper.HttpResponse response = details.networkHelper.postRequest(urlStr, details.text, headers);
-        return handleResult(dialog, response);
+        return handleResult(progress, response);
     }
 
-    private boolean handleResult(HubitatInstallDialog dialog, NetworkHelper.HttpResponse response) {
+    private boolean handleResult(InstallProgress progress, NetworkHelper.HttpResponse response) {
         if (response.status != 200) {
-            showError(dialog, response);
+            showError(progress, response);
             return false;
         }
         InstallResult result = GsonHelper.fromJson(response.body, InstallResult.class);
         if (result == null || !result.success) {
             String errorMsg = (result == null) ? "Unknown error" : result.message;
-            dialog.addResult("❌ Error: " + errorMsg);
-            dialog.failed();
+            progress.addResult("❌ Error: " + errorMsg);
+            progress.failed();
             return false;
         }
 
-        dialog.addResult("✅ Success!");
-        dialog.done();
+        progress.addResult("✅ Success!");
+        progress.done();
         return true;
     }
 
@@ -304,18 +368,18 @@ public class HubitatAction extends AnAction {
      *
      * @return true if found or not found (but no error), false on error
      */
-    private boolean lookupAppId(HubitatInstallDialog dialog, DriverDetails details) {
+    private boolean lookupAppId(InstallProgress progress, DriverDetails details) {
         // http://192.168.0.200/hub2/userDeviceTypes
         // http://192.168.0.200/hub2/userAppTypes
         String urlStr = "http://" + details.hubIp + "/hub2/" + (details.isApp ? "userAppTypes" : "userDeviceTypes");
 
         String type = typeName(details);
-        dialog.addResult("\uD83D\uDD39 Looking up " + type + " ID for \"" + details.name + "\"...");
+        progress.addResult("\uD83D\uDD39 Looking up " + type + " ID for \"" + details.name + "\"...");
 
         Map<String, String> headers = getHeaders(details);
         NetworkHelper.HttpResponse response = details.networkHelper.getRequest(urlStr, headers);
         if (response.status != 200) {
-            showError(dialog, response);
+            showError(progress, response);
             return false;
         }
 
@@ -331,20 +395,20 @@ public class HubitatAction extends AnAction {
         for (UserDeviceType deviceType : deviceTypeList) {
             if (TextUtils.equals(deviceType.name, details.name) &&
                     TextUtils.equals(deviceType.namespace, details.namespace)) {
-                dialog.addResult("\uD83D\uDD39 Found " + type + " ID: " + deviceType.id);
+                progress.addResult("\uD83D\uDD39 Found " + type + " ID: " + deviceType.id);
                 log.info("lookupAppId: FOUND: {}", GsonHelper.toJson(deviceType));
                 details.appId = deviceType.id;
-                updateApp(dialog, details);
+                updateApp(progress, details);
                 return true;
             } {
                 log.trace("lookupAppId: no match: {}", GsonHelper.toJson(deviceType));
             }
         }
-        dialog.addResult("❌ \"" + details.name + "\" not found");
+        progress.addResult("❌ \"" + details.name + "\" not found");
         log.error("lookupAppId: NOT_FOUND: results:{}, {}", deviceTypeList.size(), GsonHelper.toJson(details));
 
-        dialog.addResult("\uD83D\uDD39 Installing " + type + " on Hubitat...");
-        installApp(dialog, details);
+        progress.addResult("\uD83D\uDD39 Installing " + type + " on Hubitat...");
+        installApp(progress, details);
         return true;
     }
 
@@ -352,11 +416,11 @@ public class HubitatAction extends AnAction {
         return details.isApp ? "app" : "driver";
     }
 
-    private void showError(HubitatInstallDialog dialog, NetworkHelper.HttpResponse response) {
+    private void showError(InstallProgress progress, NetworkHelper.HttpResponse response) {
         // NOTE: body is null when the hub replies with no content (eg. a 302 redirect to the login page)
         String error = TextUtils.notEmpty(response.body) ? response.body : "HTTP " + response.status;
-        dialog.addResult("❌ " + error);
-        dialog.failed();
+        progress.addResult("❌ " + error);
+        progress.failed();
     }
 
     private Map<String, String> getHeaders(DriverDetails details) {
@@ -503,17 +567,6 @@ public class HubitatAction extends AnAction {
         } else {
             ApplicationManager.getApplication().invokeLater(() -> showWarning(project, message));
         }
-    }
-
-    private static boolean isValidIp(String ip) {
-        if (ip == null || ip.isEmpty()) return false;
-        // IPv4 regex
-        String ipv4Pattern =
-                "^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\." +
-                        "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\." +
-                        "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\." +
-                        "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$";
-        return ip.matches(ipv4Pattern);
     }
 
 }

@@ -67,3 +67,10 @@ When you run the plugin, you'll be prompted to enter the Hubitat IP and select a
 - The plugin will also remember which type you picked (app or device driver) for a given file for next time.
 - If you don't have "id: 1234" defined in the code, the plugin will **lookup the ID** for you.
 - If the app or driver doesn't exist, the plugin will **install** a new app/driver for you.
+- Hubs you've used are offered in a dropdown; manage the list in **Settings → Tools → Hubitat**.
+
+### Quick install (keyboard shortcut)
+The toolbar icon always opens the install dialog. For a one-keystroke upload, bind a shortcut to
+**Quick Install to Hubitat** in **Settings → Keymap**. When the hub IP and app/driver type are already known (from the
+header comments or from the last time you installed that file), it uploads in the background and shows the result
+as a notification. Otherwise, or if the install fails, it opens the dialog.

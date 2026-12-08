@@ -13,7 +13,9 @@
     <ul>
         <li>Updates an existing app or driver, looking up its ID on the hub by name and namespace</li>
         <li>Installs a new app or driver if it doesn't exist on the hub yet</li>
-        <li>Detects whether the file is an app or a driver, and remembers your hub IP and choice per file</li>
+        <li>Detects whether the file is an app or a driver, and remembers your hubs and choice per file</li>
+        <li>Quick Install action for a keyboard shortcut: uploads in the background and shows the result as
+            a notification, no dialog</li>
         <li>No changes to your code required. Optionally add <code>// hub:</code>, <code>// type:</code> and
             <code>// id:</code> comments to skip the prompts</li>
     </ul>
@@ -27,16 +29,28 @@
 
     <extensions defaultExtensionNs="com.intellij">
         <applicationService serviceImplementation="com.jpage4500.hubitat.settings.HubitatSettingsState"/>
+        <applicationConfigurable parentId="tools"
+                                 id="com.jpage4500.hubitat.settings"
+                                 instance="com.jpage4500.hubitat.settings.HubitatConfigurable"
+                                 displayName="Hubitat"/>
+        <!-- quick install results; id must match QuickInstallProgress.NOTIFICATION_GROUP -->
+        <notificationGroup id="Hubitat" displayType="BALLOON"/>
     </extensions>
 
     <actions>
         <action id="HubitatAction"
                 class="com.jpage4500.hubitat.HubitatAction"
-                text="Install"
+                text="Install to Hubitat"
                 icon="icons/icon.png"
                 description="Install App/Driver to Hubitat Hub">
             <add-to-group group-id="MainToolbarRight" anchor="last"/>
         </action>
+        <!-- no toolbar button / default shortcut: meant to be bound in Settings → Keymap -->
+        <action id="HubitatQuickAction"
+                class="com.jpage4500.hubitat.HubitatQuickAction"
+                text="Quick Install to Hubitat"
+                icon="icons/icon.png"
+                description="Install App/Driver to Hubitat Hub without the dialog when the hub and type are known"/>
     </actions>
 
 </idea-plugin>

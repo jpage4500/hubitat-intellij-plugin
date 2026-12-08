@@ -50,8 +50,13 @@ blocks, not in `plugin.xml`.
 
 ## Architecture
 
-Single action, no tool window, no services beyond persisted settings. `plugin.xml` registers exactly two things:
-`HubitatAction` (added to `MainToolbarRight`) and `HubitatSettingsState` as an application service.
+No tool window, no services beyond persisted settings. `plugin.xml` registers:
+- `HubitatAction` ("Install to Hubitat", added to `MainToolbarRight`) — always opens the dialog.
+- `HubitatQuickAction` ("Quick Install to Hubitat", in no group, no default shortcut — meant to be bound in
+  *Keymap*) — same class with `quickInstall = true`: skips the dialog when hub IP + type are already known.
+- `HubitatSettingsState` (application service) and `HubitatConfigurable` (*Settings → Tools → Hubitat*: the saved
+  hub list).
+- A `Hubitat` notification group, used for quick install results.
 
 `HubitatAction.actionPerformed` is the whole flow:
 
@@ -70,11 +75,16 @@ Single action, no tool window, no services beyond persisted settings. `plugin.xm
    "driver"/"app" (driver checked first — "appliance-driver.groovy" contains both) → the path→isApp map cached in
    settings → whatever the user picks in the dialog. These patterns must stay anchored: a bare `page` substring
    matches the namespace `jpage4500`, which appears in every one of these files.
-3. **Prompt** — `HubitatInstallDialog` (hand-built Swing `GridBagLayout`, not a `.form`) collects IP + type and doubles
-   as the progress/results log via `addResult()`. It does *not* close on OK: `doOKAction` delegates to an
+3. **Prompt** — `HubitatInstallDialog` (hand-built Swing `GridBagLayout`, not a `.form`) collects IP (editable
+   dropdown of saved hubs) + type and doubles as the progress/results log via `addResult()`. It does *not* close on OK: `doOKAction` delegates to an
    `InstallListener`; returning `true` disables the OK button and the background work streams status into the results
    area until `done()` flips the button to "Close".
-4. **Upload** — spawned on a raw `new Thread(...)` because HTTP on the EDT would freeze the IDE. Everything after the
+   *Quick install* skips this step when it can: `installInBackground()` runs the same upload as a
+   `Task.Backgroundable` (status bar progress) with `QuickInstallProgress` reporting the result as a notification; a
+   failure's notification offers to open the dialog pre-filled with the log.
+4. **Upload** — `install(InstallProgress, details)`; both the dialog and `QuickInstallProgress` implement
+   `InstallProgress` (`addResult`/`done`/`failed`). The dialog path spawns a raw `new Thread(...)` because HTTP on
+   the EDT would freeze the IDE. `appId` is reset on every attempt — an ID looked up on one hub is wrong on another. Everything after the
    dialog callback runs off-EDT, so `addResult`/`done`/`failed` hop back via `invokeLater` with
    `ModalityState.any()` — plain `invokeLater` would not run while the modal dialog is up. Anything else touching
    Swing from that thread must do the same (see `showWarning`).
@@ -102,14 +112,16 @@ through to `installApp()` rather than erroring, which is what makes "just hit In
   when there was no content — check before printing it. The cookie store has no notion of host, so a fresh instance
   is created per install (`DriverDetails.networkHelper`); reusing one across hubs would replay the wrong session.
   Note `getHeaders()` sets `Host: <ip>:8080`, which `HttpURLConnection` silently drops as a restricted header.
-- `HubitatSettingsState` — `PersistentStateComponent` in `HubitatPlugin.xml`; stores the last hub IP and a
-  `filePath → isApp` map so a file's type is remembered.
+- `HubitatSettingsState` — `PersistentStateComponent` in `HubitatPlugin.xml`; stores the last hub IP, the saved hub
+  list, and a `filePath → isApp` map so a file's type is remembered. `hubList()` folds the last-used IP into the
+  list (settings from before the list existed only had that); it is deliberately not named `getHubs()`, which
+  `XmlSerializer` would treat as a bean property.
 - `GsonHelper` — lazily built singleton `Gson` with `LOWER_CASE_WITH_UNDERSCORES` naming and an
   `@ExcludeFromSerialization` exclusion strategy (used to keep the whole file body out of debug log lines).
 - `TextUtils` — null-safe string helpers; prefer these over raw `String` methods to match surrounding code.
 
 ## Conventions
 
-- New user-visible progress goes through `dialog.addResult(...)`, using the existing 🔹/✅/❌ prefixes.
+- New user-visible progress goes through `InstallProgress.addResult(...)` (never the dialog directly — quick install has none), using the existing 🔹/✅/❌ prefixes.
 - Keep all network calls off the EDT.
 - No `null`-returning surprises: helpers return empty collections / sentinel values instead.
