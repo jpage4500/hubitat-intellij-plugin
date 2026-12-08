@@ -4,15 +4,19 @@ import com.intellij.openapi.application.Application;
 import com.intellij.openapi.application.ApplicationManager;
 import com.intellij.openapi.application.ModalityState;
 import com.intellij.openapi.project.Project;
+import com.intellij.openapi.ui.ComboBox;
 import com.intellij.openapi.ui.DialogWrapper;
+import com.jpage4500.hubitat.InstallProgress;
 import com.jpage4500.hubitat.utils.TextUtils;
+import org.jetbrains.annotations.NonNls;
 import org.jetbrains.annotations.Nullable;
 
 import javax.swing.*;
 import java.awt.*;
+import java.util.List;
 
-public class HubitatInstallDialog extends DialogWrapper {
-    private JTextField ipField;
+public class HubitatInstallDialog extends DialogWrapper implements InstallProgress {
+    private ComboBox<String> hubCombo;
     private JRadioButton appRadio;
     private JRadioButton driverRadio;
     private JPanel panel;
@@ -28,10 +32,17 @@ public class HubitatInstallDialog extends DialogWrapper {
         this.listener = listener;
     }
 
-    public HubitatInstallDialog(@Nullable Project project, String ip, Boolean isApp) {
+    /**
+     * @param hubs saved hubs offered in the dropdown (the field is still editable)
+     * @param ip   hub to preselect
+     */
+    public HubitatInstallDialog(@Nullable Project project, List<String> hubs, String ip, Boolean isApp) {
         super(project);
         setTitle("Install to Hubitat");
-        ipField = new JTextField(ip != null ? ip : "", 16);
+        hubCombo = new ComboBox<>(new DefaultComboBoxModel<>(hubs.toArray(new String[0])));
+        hubCombo.setEditable(true);
+        // NOTE: an editable combo accepts an item that isn't in the list (eg: hub: from a comment)
+        hubCombo.setSelectedItem(ip != null ? ip : "");
         appRadio = new JRadioButton("App");
         driverRadio = new JRadioButton("Device Driver");
         ButtonGroup group = new ButtonGroup();
@@ -64,7 +75,7 @@ public class HubitatInstallDialog extends DialogWrapper {
         dgbc.gridx = 1;
         dgbc.weightx = 1.0;
         dgbc.fill = GridBagConstraints.HORIZONTAL;
-        detailsPanel.add(ipField, dgbc);
+        detailsPanel.add(hubCombo, dgbc);
         dgbc.weightx = 0;
         dgbc.gridx = 0;
         dgbc.gridy = 1;
@@ -86,7 +97,8 @@ public class HubitatInstallDialog extends DialogWrapper {
         panel.add(detailsPanel, gbc);
         resultsArea = new JTextArea(4, 32);
         resultsArea.setEditable(false);
-        resultsArea.setLineWrap(false);
+        // wrap long lines (eg: an error message from the hub) instead of scrolling sideways
+        resultsArea.setLineWrap(true);
         resultsArea.setWrapStyleWord(true);
         resultsArea.setMinimumSize(new Dimension(200, resultsArea.getFontMetrics(resultsArea.getFont()).getHeight() * 3));
         resultsScroll = new JScrollPane(resultsArea);
@@ -112,12 +124,22 @@ public class HubitatInstallDialog extends DialogWrapper {
 
     @Override
     protected @Nullable JComponent createCenterPanel() {
-        panel.setPreferredSize(new Dimension(450, 300));
+        panel.setPreferredSize(new Dimension(600, 300));
         return panel;
     }
 
+    /**
+     * remember the size/position if the user resizes the dialog
+     */
+    @Override
+    protected @NonNls @Nullable String getDimensionServiceKey() {
+        return "com.jpage4500.hubitat.InstallDialog";
+    }
+
     public String getIp() {
-        return ipField.getText().trim();
+        // NOTE: read the editor, not getSelectedItem() - typed text isn't committed until focus leaves the field
+        Object item = hubCombo.getEditor().getItem();
+        return item != null ? item.toString().trim() : "";
     }
 
     public Boolean isApp() {
@@ -140,6 +162,7 @@ public class HubitatInstallDialog extends DialogWrapper {
         onEdt(() -> resultsArea.setText(text));
     }
 
+    @Override
     public void addResult(String text) {
         onEdt(() -> {
             String results = resultsArea.getText();
@@ -160,6 +183,7 @@ public class HubitatInstallDialog extends DialogWrapper {
     /**
      * install finished successfully - nothing left to do but close
      */
+    @Override
     public void done() {
         onEdt(() -> {
             setOKButtonText("Close");
@@ -175,6 +199,7 @@ public class HubitatInstallDialog extends DialogWrapper {
     /**
      * install failed - re-enable Install so the user can fix the IP/type and retry
      */
+    @Override
     public void failed() {
         onEdt(() -> setOKActionEnabled(true));
     }

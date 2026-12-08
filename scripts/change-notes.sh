@@ -9,11 +9,13 @@ cd "$(dirname "$0")/.."
 PREV=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null)
 if [ -n "$PREV" ]; then RANGE="$PREV..HEAD"; else RANGE="-10"; fi
 
-# skip merges and empty/placeholder messages, strip the "- " prefix used in this repo's commit subjects,
-# escape HTML, drop duplicates (keeping order)
+# skip merges, empty/placeholder messages and internal-only commits (subject starts with ci:, test:, build:, docs:
+# or chore:, optionally with a scope like "ci(release):"), strip the "- " prefix used in this repo's commit
+# subjects, escape HTML, drop duplicates (keeping order)
 ITEMS=$(git log --no-merges --format='%s' $RANGE \
   | sed -E 's/^[[:space:]]*-[[:space:]]*//' \
   | grep -viE '^(no message|cleanup|wip)?[[:space:]]*$' \
+  | grep -viE '^(ci|tests?|build|docs|chore)(\([^)]*\))?!?:' \
   | sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' \
   | awk '!seen[$0]++ { print "  <li>" $0 "</li>" }')
 

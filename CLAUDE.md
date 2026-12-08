@@ -14,6 +14,8 @@ there is no official API — so requests imitate a browser/HttpClient (cookies, 
 ./gradlew build              # compile + build plugin jar into build/libs/
 ./gradlew runIde             # launch a sandbox IntelliJ (build/idea-sandbox) with the plugin installed
 ./gradlew buildPlugin        # distributable zip in build/distributions/
+./gradlew test               # unit tests (also run by build; NOT by buildPlugin)
+./gradlew test --tests '*HubitatSourceTest*'   # one test class
 ```
 
 `scripts/build.sh` runs `./gradlew buildPlugin` and moves the resulting zip to `~/Downloads` (this zip, not the bare
@@ -26,9 +28,22 @@ runs Ant's `Javac2`, and Ant has a legacy code path for vendor "Microsoft" that 
 Point `JAVA_HOME` / IntelliJ's *Gradle JVM* at JBR, Temurin, etc. CI (Temurin) is unaffected.
 
 `scripts/change-notes.sh` prints the HTML "What's New" from commit subjects since the previous release tag; CI passes it
-via `-PchangeNotesFile=...`. Commit subjects therefore become user-visible release notes.
+via `-PchangeNotesFile=...`. Commit subjects therefore become user-visible release notes. Commits that users
+shouldn't see (CI, tests, build, docs) start with `ci:`, `test:`, `build:`, `docs:` or `chore:` and are left out;
+keep a mixed commit's subject to its user-facing part. The GitHub release also lists merged PR titles
+(`generate_release_notes`), so PR titles are user-visible too.
 
-There are **no tests** in this repo (`src/test` does not exist) and no lint task beyond `javac`.
+### Tests
+
+JUnit 5 unit tests cover only the source parsing: `HubitatSource`, `AppTypeDetector` and `GroovyText`, which are
+pure text functions with no IntelliJ classes (keep them that way, or they can't be unit tested). Network calls, the
+dialog and settings are untested; check those against a real hub with `runIde`. Sample files with the known traps
+(the `[name: "Netflix"]` map, misleading comments, app keys copied into a driver) are in
+`src/test/resources/samples/`. When a detection or parsing bug is fixed, add the case that broke as a test.
+
+`.github/workflows/test.yml` runs `./gradlew build` (compile + tests) on every pull request and uploads the HTML
+test report when it fails. The release workflow also runs `./gradlew test` before `buildPlugin`, so a failing test
+blocks a release. There is no lint task beyond `javac`.
 
 ### Debugging
 
@@ -50,14 +65,23 @@ blocks, not in `plugin.xml`.
 
 ## Architecture
 
-Single action, no tool window, no services beyond persisted settings. `plugin.xml` registers exactly two things:
-`HubitatAction` (added to `MainToolbarRight`) and `HubitatSettingsState` as an application service.
+No tool window, no services beyond persisted settings. `plugin.xml` registers:
+- `HubitatAction` ("Install to Hubitat", added to `MainToolbarRight`) — always opens the dialog.
+- `HubitatQuickAction` ("Quick Install to Hubitat", in no group, no default shortcut — meant to be bound in
+  *Keymap*) — same class with `quickInstall = true`: skips the dialog when hub IP + type are already known.
+- `HubitatSettingsState` (application service) and `HubitatConfigurable` (*Settings → Tools → Hubitat*: the saved
+  hub list).
+- A `Hubitat` notification group, used for quick install results.
 
 `HubitatAction.actionPerformed` is the whole flow:
 
-1. **Detect** — reads the selected editor's `Document` text. `parseDefinition()` locates `definition` + `(` and
-   returns the balanced paren contents (quote-aware, so parens inside strings don't fool it); no definition block
-   means it's not a Hubitat file. **Every lookup is scoped**, and that scoping is load-bearing:
+1. **Detect** — reads the selected editor's `Document` text. `HubitatSource.parseDefinition()` locates `definition` + `(` and
+   returns the balanced paren contents; no definition block means it's not a Hubitat file. It works on
+   `GroovyText.blankComments()` copies, which replace comments (and optionally string contents) with spaces while
+   keeping the length, so an index found in one lines up with the others. It searches a copy with comments and string
+   contents blanked, so a commented-out sample `definition(...)`, `definition(` inside a string, or parens in a value
+   can't fool it. It returns the block from a copy with only comments blanked, so a stale `// name: "Old"` line
+   inside the block is ignored. **Every lookup is scoped**, and that scoping is load-bearing:
    - `name`/`namespace` are read **only from inside the `definition(...)` block**. Scanning the whole file finds
      unrelated Groovy map keys — `[name: "Netflix"]` in a `@Field` map above `metadata` used to win, so the plugin
      looked up the wrong driver and installed a duplicate.
@@ -65,16 +89,27 @@ Single action, no tool window, no services beyond persisted settings. `plugin.xm
      `// hubitat start … // hubitat end` block when present, so code like `[id: 5]` can't be mistaken for a hub id.
    - `parseValue(scope, key)` does the actual match via a cached regex, `(?<![A-Za-z0-9_])key\s*:` plus a quoted or
      bare value. The lookbehind is what stops `name` matching `fileName:`; single and double quotes both work.
-2. **Classify app vs. driver** — cascade, first hit wins: `type:` comment → regex heuristics in `isApp()`
-   (`capability "…"` / `metadata {` ⇒ driver; `page(` / `dynamicPage(` / `section(` ⇒ app) → filename containing
-   "driver"/"app" (driver checked first — "appliance-driver.groovy" contains both) → the path→isApp map cached in
-   settings → whatever the user picks in the dialog. These patterns must stay anchored: a bare `page` substring
-   matches the namespace `jpage4500`, which appears in every one of these files.
-3. **Prompt** — `HubitatInstallDialog` (hand-built Swing `GridBagLayout`, not a `.form`) collects IP + type and doubles
-   as the progress/results log via `addResult()`. It does *not* close on OK: `doOKAction` delegates to an
+2. **Classify app vs. driver** — `detectType()`, first hit wins, logic in `AppTypeDetector` (pure text, no IntelliJ
+   classes): `type:` comment (`app` / `device` / `driver`) → the path→isApp map cached in settings (the user's last
+   pick; it sits *above* the code heuristics so a wrong guess can be corrected once in the dialog and stays
+   corrected) → `fromSource()` heuristics on the code with comments and string contents stripped (`metadata {` /
+   `capability "…"` ⇒ driver; `page(` / `dynamicPage(` / `section(` / `mappings {` ⇒ app; then app-only
+   `definition` keys like `iconUrl:` / `parent:`) → `fromPath()`: whole words in the file name, then its folder
+   (`app`, `driver`, `device`, `drivers/`…; last word wins, so "device-manager-app" is an app) → the dialog.
+   Ordering matters: drivers also use `section(` in preferences and copy-paste app keys like `category:` /
+   `iconUrl:` into their definitions, so the driver check runs first. Patterns must stay anchored: a bare `page`
+   substring matches the namespace `jpage4500`. A path guess sets `isAppGuessed`, which makes quick install open the
+   dialog anyway.
+3. **Prompt** — `HubitatInstallDialog` (hand-built Swing `GridBagLayout`, not a `.form`) collects IP (editable
+   dropdown of saved hubs) + type and doubles as the progress/results log via `addResult()`. It does *not* close on OK: `doOKAction` delegates to an
    `InstallListener`; returning `true` disables the OK button and the background work streams status into the results
    area until `done()` flips the button to "Close".
-4. **Upload** — spawned on a raw `new Thread(...)` because HTTP on the EDT would freeze the IDE. Everything after the
+   *Quick install* skips this step when it can: `installInBackground()` runs the same upload as a
+   `Task.Backgroundable` (status bar progress) with `QuickInstallProgress` reporting the result as a notification; a
+   failure's notification offers to open the dialog pre-filled with the log.
+4. **Upload** — `install(InstallProgress, details)`; both the dialog and `QuickInstallProgress` implement
+   `InstallProgress` (`addResult`/`done`/`failed`). The dialog path spawns a raw `new Thread(...)` because HTTP on
+   the EDT would freeze the IDE. `appId` is reset on every attempt — an ID looked up on one hub is wrong on another. Everything after the
    dialog callback runs off-EDT, so `addResult`/`done`/`failed` hop back via `invokeLater` with
    `ModalityState.any()` — plain `invokeLater` would not run while the modal dialog is up. Anything else touching
    Swing from that thread must do the same (see `showWarning`).
@@ -102,14 +137,16 @@ through to `installApp()` rather than erroring, which is what makes "just hit In
   when there was no content — check before printing it. The cookie store has no notion of host, so a fresh instance
   is created per install (`DriverDetails.networkHelper`); reusing one across hubs would replay the wrong session.
   Note `getHeaders()` sets `Host: <ip>:8080`, which `HttpURLConnection` silently drops as a restricted header.
-- `HubitatSettingsState` — `PersistentStateComponent` in `HubitatPlugin.xml`; stores the last hub IP and a
-  `filePath → isApp` map so a file's type is remembered.
+- `HubitatSettingsState` — `PersistentStateComponent` in `HubitatPlugin.xml`; stores the last hub IP, the saved hub
+  list, and a `filePath → isApp` map so a file's type is remembered. `hubList()` folds the last-used IP into the
+  list (settings from before the list existed only had that); it is deliberately not named `getHubs()`, which
+  `XmlSerializer` would treat as a bean property.
 - `GsonHelper` — lazily built singleton `Gson` with `LOWER_CASE_WITH_UNDERSCORES` naming and an
   `@ExcludeFromSerialization` exclusion strategy (used to keep the whole file body out of debug log lines).
 - `TextUtils` — null-safe string helpers; prefer these over raw `String` methods to match surrounding code.
 
 ## Conventions
 
-- New user-visible progress goes through `dialog.addResult(...)`, using the existing 🔹/✅/❌ prefixes.
+- New user-visible progress goes through `InstallProgress.addResult(...)` (never the dialog directly — quick install has none), using the existing 🔹/✅/❌ prefixes.
 - Keep all network calls off the EDT.
 - No `null`-returning surprises: helpers return empty collections / sentinel values instead.

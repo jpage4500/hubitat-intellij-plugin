@@ -1,0 +1,46 @@
+###############################################################################
+# Github Actions workflow
+#
+# WHEN: runs on pull requests (any target branch)
+# WHAT: compiles the plugin and runs the unit tests - no release, no publish
+#
+###############################################################################
+name: "Test"
+on:
+  workflow_dispatch:
+  pull_request:
+
+# a new push to the PR cancels the run for the previous commit
+concurrency:
+  group: test-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+          cache: 'gradle'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      # build = compile + instrumentCode + test + plugin zip: catches anything the release build would fail on
+      - name: Build and Test
+        run: ./gradlew build
+
+      # the HTML report shows which assertion failed and why
+      - name: Upload Test Report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-report
+          path: build/reports/tests/test/

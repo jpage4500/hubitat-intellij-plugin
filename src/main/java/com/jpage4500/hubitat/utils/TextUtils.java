@@ -2,12 +2,26 @@ package com.jpage4500.hubitat.utils;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /**
  * contains some frequently used string methods
  * NOTE: uses other classes like android.text.com.jpage4500.devicemanager.utils.TextUtils to avoid duplicating logic
  */
 public class TextUtils {
+    private static final Pattern IPV4_PATTERN = Pattern.compile(
+            "^(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\." +
+                    "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\." +
+                    "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)\\." +
+                    "(25[0-5]|2[0-4][0-9]|[01]?[0-9][0-9]?)$");
+
+    /**
+     * @return true if text is an IPv4 address (eg: 192.168.0.200)
+     */
+    public static boolean isValidIp(String text) {
+        if (isEmpty(text)) return false;
+        return IPV4_PATTERN.matcher(text).matches();
+    }
 
     public static int length(CharSequence str) {
         return str != null ? str.length() : 0;

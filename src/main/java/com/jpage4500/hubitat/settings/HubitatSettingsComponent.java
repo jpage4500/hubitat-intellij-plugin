@@ -1,28 +1,177 @@
 package com.jpage4500.hubitat.settings;
 
-import javax.swing.*;
+import com.intellij.ide.DataManager;
+import com.intellij.openapi.keymap.KeymapUtil;
+import com.intellij.openapi.options.Configurable;
+import com.intellij.openapi.options.ShowSettingsUtil;
+import com.intellij.openapi.options.ex.Settings;
+import com.intellij.openapi.ui.InputValidator;
+import com.intellij.openapi.ui.Messages;
+import com.intellij.ui.CollectionListModel;
+import com.intellij.ui.TitledSeparator;
+import com.intellij.ui.ToolbarDecorator;
+import com.intellij.ui.components.ActionLink;
+import com.intellij.ui.components.JBLabel;
+import com.intellij.ui.components.JBList;
+import com.intellij.util.ui.FormBuilder;
+import com.intellij.util.ui.JBUI;
+import com.intellij.util.ui.UIUtil;
+import com.jpage4500.hubitat.HubitatQuickAction;
+import com.jpage4500.hubitat.utils.TextUtils;
 
+import javax.swing.*;
+import javax.swing.text.View;
+import java.awt.*;
+import java.awt.event.ActionListener;
+import java.awt.event.ComponentAdapter;
+import java.awt.event.ComponentEvent;
+import java.awt.event.HierarchyEvent;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Settings → Tools → Hubitat
+ */
 public class HubitatSettingsComponent {
     private final JPanel panel;
-    private final JTextField ipTextField;
+    private final CollectionListModel<String> hubModel = new CollectionListModel<>();
+    private final ActionLink shortcutLink;
 
     public HubitatSettingsComponent() {
-        panel = new JPanel();
-        JLabel label = new JLabel("Hubitat IP Address:");
-        ipTextField = new JTextField(20);
-        panel.add(label);
-        panel.add(ipTextField);
+        JBList<String> hubList = new JBList<>(hubModel);
+        hubList.getEmptyText().setText("No hubs saved yet");
+        JPanel hubPanel = ToolbarDecorator.createDecorator(hubList)
+                .setAddAction(button -> {
+                    String ip = askForIp(null);
+                    if (ip != null && !hubModel.contains(ip)) hubModel.add(ip);
+                })
+                .setEditAction(button -> {
+                    int index = hubList.getSelectedIndex();
+                    if (index < 0) return;
+                    String ip = askForIp(hubModel.getElementAt(index));
+                    if (ip != null) hubModel.setElementAt(ip, index);
+                })
+                .createPanel();
+        hubPanel.setPreferredSize(JBUI.size(300, 140));
+
+        WrappingText quickText = new WrappingText(
+                "Upload the current file with one keystroke: Quick Install to Hubitat uploads in the background and " +
+                        "shows the result as a notification. It opens the install dialog only when the hub or " +
+                        "app/driver type isn't known yet, or if the install fails.");
+        shortcutLink = new ActionLink("", (ActionListener) e -> openKeymap());
+        // the shortcut may have changed in Keymap since this page was built; refresh whenever it's shown
+        panel = FormBuilder.createFormBuilder()
+                .addLabeledComponent(new JBLabel("Hub IP addresses:"), hubPanel, true)
+                .addComponent(new TitledSeparator("Quick Install"), JBUI.scale(16))
+                .addComponent(quickText)
+                .addComponent(shortcutLink, JBUI.scale(8))
+                .addComponentFillVertically(new JPanel(), 0)
+                .getPanel();
+        panel.addHierarchyListener(e -> {
+            if ((e.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && panel.isShowing()) updateShortcutLink();
+        });
+        updateShortcutLink();
+    }
+
+    private void updateShortcutLink() {
+        String shortcut = KeymapUtil.getFirstKeyboardShortcutText(HubitatQuickAction.ID);
+        shortcutLink.setText(TextUtils.isEmpty(shortcut) ? "Assign a keyboard shortcut" : "Change keyboard shortcut (" + shortcut + ")");
+    }
+
+    /**
+     * jump to Keymap, filtered to the quick install action
+     * NOTE: navigates within the Settings dialog we're in (public API) rather than opening a second dialog
+     */
+    private void openKeymap() {
+        Settings settings = Settings.KEY.getData(DataManager.getInstance().getDataContext(panel));
+        if (settings != null) {
+            Configurable keymap = settings.find("preferences.keymap");
+            if (keymap != null) {
+                settings.select(keymap, HubitatQuickAction.TEXT);
+                return;
+            }
+        }
+        ShowSettingsUtil.getInstance().showSettingsDialog(null, "Keymap");
+    }
+
+    /**
+     * @return trimmed IP the user entered, or null if cancelled
+     */
+    private String askForIp(String initialValue) {
+        String ip = Messages.showInputDialog(panel, "Hub IP address:", "Hubitat Hub", null, initialValue, new InputValidator() {
+            @Override
+            public boolean checkInput(String inputString) {
+                return TextUtils.isValidIp(inputString != null ? inputString.trim() : null);
+            }
+
+            @Override
+            public boolean canClose(String inputString) {
+                return checkInput(inputString);
+            }
+        });
+        return ip != null ? ip.trim() : null;
     }
 
     public JPanel getPanel() {
         return panel;
     }
 
-    public String getIpAddress() {
-        return ipTextField.getText();
+    public List<String> getHubs() {
+        return new ArrayList<>(hubModel.getItems());
     }
 
-    public void setIpAddress(String ip) {
-        ipTextField.setText(ip);
+    public void setHubs(List<String> hubs) {
+        hubModel.replaceAll(hubs);
+    }
+
+    /**
+     * Read-only text that wraps to whatever width the layout gives it, like the description on a built-in settings page
+     * <p>
+     * NOTE: a JLabel never wraps, and a wrapping JTextArea reports its unwrapped width as preferred - in a GridBagLayout
+     * (FormBuilder) that either overflows or collapses. This reports a small preferred width so the layout stretches it,
+     * and the height of the text wrapped at its current width.
+     */
+    private static class WrappingText extends JTextArea {
+        private static final int MIN_WIDTH = 200;
+        /** before the first layout there's no width yet; guess one so the first height isn't a single line */
+        private static final int INITIAL_WIDTH = 500;
+        private int lastWidth;
+
+        WrappingText(String text) {
+            super(text);
+            setLineWrap(true);
+            setWrapStyleWord(true);
+            setEditable(false);
+            setFocusable(false);
+            setOpaque(false);
+            setBorder(JBUI.Borders.empty());
+            setFont(UIUtil.getLabelFont());
+            setForeground(UIUtil.getLabelForeground());
+            // height depends on width: re-layout after the width changes
+            addComponentListener(new ComponentAdapter() {
+                @Override
+                public void componentResized(ComponentEvent e) {
+                    if (getWidth() != lastWidth) {
+                        lastWidth = getWidth();
+                        revalidate();
+                    }
+                }
+            });
+        }
+
+        @Override
+        public Dimension getPreferredSize() {
+            int width = getWidth() > 0 ? getWidth() : JBUI.scale(INITIAL_WIDTH);
+            Insets insets = getInsets();
+            View root = getUI().getRootView(this);
+            root.setSize(Math.max(1, width - insets.left - insets.right), Integer.MAX_VALUE);
+            int height = (int) Math.ceil(root.getPreferredSpan(View.Y_AXIS)) + insets.top + insets.bottom;
+            return new Dimension(JBUI.scale(MIN_WIDTH), height);
+        }
+
+        @Override
+        public Dimension getMinimumSize() {
+            return getPreferredSize();
+        }
     }
 }
