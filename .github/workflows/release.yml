@@ -49,6 +49,10 @@ jobs:
           cat "$RUNNER_TEMP/change-notes.html"
           echo "CHANGE_NOTES_FILE=$RUNNER_TEMP/change-notes.html" >> $GITHUB_ENV
 
+      # buildPlugin doesn't depend on test - run the unit tests first so a parsing regression can't be released
+      - name: Run Tests
+        run: ./gradlew test -PpluginVersion=$PLUGIN_VERSION
+
       # buildPlugin produces build/distributions/*.zip, which bundles runtime dependencies (Gson);
       # the bare jar in build/libs does not
       - name: Build with Gradle

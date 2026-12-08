@@ -14,6 +14,8 @@ there is no official API — so requests imitate a browser/HttpClient (cookies, 
 ./gradlew build              # compile + build plugin jar into build/libs/
 ./gradlew runIde             # launch a sandbox IntelliJ (build/idea-sandbox) with the plugin installed
 ./gradlew buildPlugin        # distributable zip in build/distributions/
+./gradlew test               # unit tests (also run by build; NOT by buildPlugin)
+./gradlew test --tests '*HubitatSourceTest*'   # one test class
 ```
 
 `scripts/build.sh` runs `./gradlew buildPlugin` and moves the resulting zip to `~/Downloads` (this zip, not the bare
@@ -28,7 +30,15 @@ Point `JAVA_HOME` / IntelliJ's *Gradle JVM* at JBR, Temurin, etc. CI (Temurin) i
 `scripts/change-notes.sh` prints the HTML "What's New" from commit subjects since the previous release tag; CI passes it
 via `-PchangeNotesFile=...`. Commit subjects therefore become user-visible release notes.
 
-There are **no tests** in this repo (`src/test` does not exist) and no lint task beyond `javac`.
+### Tests
+
+JUnit 5 unit tests cover only the source parsing: `HubitatSource`, `AppTypeDetector` and `GroovyText`, which are
+pure text functions with no IntelliJ classes (keep them that way, or they can't be unit tested). Network calls, the
+dialog and settings are untested; check those against a real hub with `runIde`. Sample files with the known traps
+(the `[name: "Netflix"]` map, misleading comments, app keys copied into a driver) are in
+`src/test/resources/samples/`. When a detection or parsing bug is fixed, add the case that broke as a test. The
+release workflow runs `./gradlew test` before `buildPlugin`, so a failing test blocks a release. There is no lint
+task beyond `javac`.
 
 ### Debugging
 
@@ -60,7 +70,7 @@ No tool window, no services beyond persisted settings. `plugin.xml` registers:
 
 `HubitatAction.actionPerformed` is the whole flow:
 
-1. **Detect** — reads the selected editor's `Document` text. `parseDefinition()` locates `definition` + `(` and
+1. **Detect** — reads the selected editor's `Document` text. `HubitatSource.parseDefinition()` locates `definition` + `(` and
    returns the balanced paren contents; no definition block means it's not a Hubitat file. It works on
    `GroovyText.blankComments()` copies, which replace comments (and optionally string contents) with spaces while
    keeping the length, so an index found in one lines up with the others. It searches a copy with comments and string
