@@ -74,7 +74,7 @@ No tool window, no services beyond persisted settings. `plugin.xml` registers:
 - `HubitatQuickAction` ("Quick Install to Hubitat", in no group, no default shortcut — meant to be bound in
   *Keymap*) — same class with `quickInstall = true`: skips the dialog when hub IP + type are already known.
 - `HubitatSettingsState` (application service) and `HubitatConfigurable` (*Settings → Tools → Hubitat*: the saved
-  hub list).
+  hub list, the code completion on/off switch).
 - A `Hubitat` notification group, used for quick install results.
 
 `HubitatAction.actionPerformed` is the whole flow:
@@ -141,6 +141,12 @@ jar under `/hubitat-stubs` (outside any package path, so the plugin's class load
 written to the user's project, and nothing runs: no GDSL. The `com.jpage4500.hubitat.stubs` classes (`CommonApi`,
 `DriverApi`, `AppApi`) aren't real Hubitat classes; their fields and methods are what a script can use without an
 import. Fields become properties (`log.debug`); closures are typed `Object` so the stubs don't need Groovy.
+
+It can be turned off (*Settings → Tools → Hubitat → Enable code completion*, `HubitatSettingsState.codeCompletion`)
+for people with their own GDSL/stubs. Everything is gated in two places: `HubitatFileKind.of()` returns NONE and
+`HubitatStubs.getRoot()` returns null (`getBundledRoot()` ignores the setting). `CodeCompletionRefresh` applies a
+change to open projects without a restart (library roots event, `dropPsiCaches`, re-highlight); per-file caches
+depend on `CODE_COMPLETION_TRACKER`. The settings classes only use platform APIs, so they load without Groovy.
 
 All in `completion/`:
 - `HubitatFileKind` — per-file (cached) NONE / DRIVER / APP / UNKNOWN, using `parseDefinition()` and the same

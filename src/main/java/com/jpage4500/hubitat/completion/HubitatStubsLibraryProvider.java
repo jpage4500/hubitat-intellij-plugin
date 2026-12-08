@@ -28,7 +28,7 @@ public class HubitatStubsLibraryProvider extends AdditionalLibraryRootsProvider 
         private final VirtualFile root;
 
         StubsLibrary(VirtualFile root) {
-            super("hubitat-stubs", null);
+            super(HubitatStubs.LIBRARY_ID, null);
             this.root = root;
         }
 
@@ -39,7 +39,7 @@ public class HubitatStubsLibraryProvider extends AdditionalLibraryRootsProvider 
 
         @Override
         public String getPresentableText() {
-            return "Hubitat API (stubs)";
+            return HubitatStubs.LIBRARY_NAME;
         }
 
         @Override

@@ -4,6 +4,7 @@ import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.NonClasspathDirectoriesScope;
+import com.jpage4500.hubitat.settings.HubitatSettingsState;
 
 import java.net.URL;
 import java.util.ArrayList;
@@ -19,6 +20,9 @@ import java.util.List;
 public final class HubitatStubs {
     private static final String RESOURCE_ROOT = "/hubitat-stubs";
 
+    public static final String LIBRARY_NAME = "Hubitat API (stubs)";
+    public static final String LIBRARY_ID = "hubitat-stubs";
+
     public static final String COMMON_API = "com.jpage4500.hubitat.stubs.CommonApi";
     public static final String DRIVER_API = "com.jpage4500.hubitat.stubs.DriverApi";
     public static final String APP_API = "com.jpage4500.hubitat.stubs.AppApi";
@@ -32,8 +36,16 @@ public final class HubitatStubs {
     private HubitatStubs() {
     }
 
-    /** the stubs folder (inside the plugin jar), or null if it's missing */
+    /**
+     * the stubs folder, or null when code completion is turned off in settings: everything that offers the stubs
+     * (library, class finder, short names, scope) goes through this
+     */
     public static VirtualFile getRoot() {
+        return HubitatSettingsState.codeCompletionEnabled() ? getBundledRoot() : null;
+    }
+
+    /** the stubs folder (inside the plugin jar) whether or not completion is on, or null if it's missing */
+    public static VirtualFile getBundledRoot() {
         VirtualFile result = root;
         if (result == null || !result.isValid()) {
             URL url = HubitatStubs.class.getResource(RESOURCE_ROOT);
@@ -48,10 +60,11 @@ public final class HubitatStubs {
      * classes. Listed once: the stubs can't change while the plugin is loaded
      */
     public static List<String> importableClasses() {
+        if (!HubitatSettingsState.codeCompletionEnabled()) return List.of();
         List<String> result = importableClasses;
         if (result == null) {
             result = new ArrayList<>();
-            VirtualFile stubsRoot = getRoot();
+            VirtualFile stubsRoot = getBundledRoot();
             if (stubsRoot != null) collectClasses(stubsRoot, "", result);
             importableClasses = result = List.copyOf(result);
         }

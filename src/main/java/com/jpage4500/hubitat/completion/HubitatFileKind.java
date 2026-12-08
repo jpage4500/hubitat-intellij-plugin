@@ -29,12 +29,14 @@ public enum HubitatFileKind {
         this.apiClasses = apiClasses;
     }
 
+    /** NONE for every file when code completion is turned off in settings */
     public static HubitatFileKind of(PsiFile file) {
-        if (!(file instanceof GroovyFile)) return NONE;
+        if (!(file instanceof GroovyFile) || !HubitatSettingsState.codeCompletionEnabled()) return NONE;
         // completion runs on a copy of the file
         PsiFile original = file.getOriginalFile();
         return CachedValuesManager.getCachedValue(original,
-                () -> CachedValueProvider.Result.create(detect(original), original));
+                () -> CachedValueProvider.Result.create(detect(original), original,
+                        HubitatSettingsState.CODE_COMPLETION_TRACKER));
     }
 
     private static HubitatFileKind detect(PsiFile file) {

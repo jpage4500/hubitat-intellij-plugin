@@ -15,6 +15,7 @@ import com.intellij.psi.ResolveResult;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import com.jpage4500.hubitat.settings.HubitatSettingsState;
 
 import java.util.List;
 
@@ -157,6 +158,29 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
         assertTrue(myFixture.getEditor().getDocument().getText().contains("import hubitat.device.HubAction"));
     }
 
+    /** Settings → Tools → Hubitat → Enable code completion: applies to an open file right away, both ways */
+    public void testTurnedOff() {
+        HubitatSettingsState state = HubitatSettingsState.getInstance();
+        String text = DRIVER.formatted("send<caret>Event(name: \"switch\", value: debugLog)");
+        try {
+            assertNotNull(resolve("driver.groovy", text));
+
+            state.changeCodeCompletion(false);
+            assertNull(resolveAtCaret());
+            int debugLog = myFixture.getFile().getText().indexOf("debugLog)");
+            assertNull(myFixture.getFile().findReferenceAt(debugLog).resolve());
+            int hubAction = myFixture.getFile().getText().indexOf("HubAction");
+            assertNull(myFixture.getFile().findReferenceAt(hubAction).resolve());
+            assertEmpty(HubitatStubs.importableClasses());
+
+            state.changeCodeCompletion(true);
+            assertNotNull(resolveAtCaret());
+            assertNotNull(myFixture.getFile().findReferenceAt(hubAction).resolve());
+        } finally {
+            state.changeCodeCompletion(true);
+        }
+    }
+
     /** a plain Groovy file (no definition(..)) gets nothing */
     public void testOtherGroovyFilesUntouched() {
         String script = """
@@ -197,6 +221,10 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
 
     private PsiElement resolve(String fileName, String text) {
         myFixture.configureByText(fileName, text);
+        return resolveAtCaret();
+    }
+
+    private PsiElement resolveAtCaret() {
         PsiReference ref = myFixture.getFile().findReferenceAt(myFixture.getCaretOffset());
         if (ref == null) return null;
         if (ref instanceof PsiPolyVariantReference) {

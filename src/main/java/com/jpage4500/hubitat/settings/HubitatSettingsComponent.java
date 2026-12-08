@@ -1,6 +1,8 @@
 package com.jpage4500.hubitat.settings;
 
 import com.intellij.ide.DataManager;
+import com.intellij.ide.plugins.PluginManagerCore;
+import com.intellij.openapi.extensions.PluginId;
 import com.intellij.openapi.keymap.KeymapUtil;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.options.ShowSettingsUtil;
@@ -11,6 +13,7 @@ import com.intellij.ui.CollectionListModel;
 import com.intellij.ui.TitledSeparator;
 import com.intellij.ui.ToolbarDecorator;
 import com.intellij.ui.components.ActionLink;
+import com.intellij.ui.components.JBCheckBox;
 import com.intellij.ui.components.JBLabel;
 import com.intellij.ui.components.JBList;
 import com.intellij.util.ui.FormBuilder;
@@ -36,6 +39,10 @@ public class HubitatSettingsComponent {
     private final JPanel panel;
     private final CollectionListModel<String> hubModel = new CollectionListModel<>();
     private final ActionLink shortcutLink;
+    private final JBCheckBox codeCompletionBox;
+
+    /** code completion lives in hubitat-groovy.xml, loaded only with this plugin */
+    private static final PluginId GROOVY_PLUGIN = PluginId.getId("org.intellij.groovy");
 
     public HubitatSettingsComponent() {
         JBList<String> hubList = new JBList<>(hubModel);
@@ -59,12 +66,21 @@ public class HubitatSettingsComponent {
                         "shows the result as a notification. It opens the install dialog only when the hub or " +
                         "app/driver type isn't known yet, or if the install fails.");
         shortcutLink = new ActionLink("", (ActionListener) e -> openKeymap());
+
+        boolean groovyAvailable = PluginManagerCore.isPluginInstalled(GROOVY_PLUGIN) && !PluginManagerCore.isDisabled(GROOVY_PLUGIN);
+        codeCompletionBox = new JBCheckBox(groovyAvailable ? "Enable code completion" : "Enable code completion (needs the Groovy plugin)");
+        codeCompletionBox.setEnabled(groovyAvailable);
+        WrappingText completionText = new WrappingText(
+                "Autocomplete Hubitat methods, inputs and classes in apps and drivers.");
         // the shortcut may have changed in Keymap since this page was built; refresh whenever it's shown
         panel = FormBuilder.createFormBuilder()
                 .addLabeledComponent(new JBLabel("Hub IP addresses:"), hubPanel, true)
                 .addComponent(new TitledSeparator("Quick Install"), JBUI.scale(16))
                 .addComponent(quickText)
                 .addComponent(shortcutLink, JBUI.scale(8))
+                .addComponent(new TitledSeparator("Code Completion"), JBUI.scale(16))
+                .addComponent(codeCompletionBox)
+                .addComponent(completionText, JBUI.scale(4))
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
         panel.addHierarchyListener(e -> {
@@ -122,6 +138,14 @@ public class HubitatSettingsComponent {
 
     public void setHubs(List<String> hubs) {
         hubModel.replaceAll(hubs);
+    }
+
+    public boolean isCodeCompletion() {
+        return codeCompletionBox.isSelected();
+    }
+
+    public void setCodeCompletion(boolean enabled) {
+        codeCompletionBox.setSelected(enabled);
     }
 
     /**
