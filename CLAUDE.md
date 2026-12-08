@@ -62,6 +62,9 @@ creates a GitHub release with `build/distributions/hubitat-intellij-plugin-*.zip
 every gradle invocation uses one version. If the `JETBRAINS_PUBLISH_TOKEN` secret is set, it also runs `publishPlugin` to
 JetBrains Marketplace.
 
+The Marketplace overview page is the `<description>` in `plugin.xml`, taken from the latest uploaded version, so it
+changes when a release with a new description is published. Keep it in step with the README's feature list.
+
 `sinceBuild` (233.0; `untilBuild` is deliberately unset — no upper bound) and the target IDE version live in `build.gradle`'s `intellij`/`patchPluginXml`
 blocks, not in `plugin.xml`.
 
