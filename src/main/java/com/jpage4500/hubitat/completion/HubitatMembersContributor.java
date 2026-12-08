@@ -15,9 +15,12 @@ import org.jetbrains.plugins.groovy.lang.psi.impl.synthetic.GroovyScriptClass;
 import org.jetbrains.plugins.groovy.lang.resolve.NonCodeMembersContributor;
 import org.jetbrains.plugins.groovy.lang.resolve.ResolveUtil;
 
+import java.util.Map;
+
 /**
- * Adds Hubitat's built-ins (log, settings, state, sendEvent(), input(), runIn()...) to an app or driver as if the
- * script declared them. This is what a GDSL file would do, without running a script in the IDE.
+ * Adds Hubitat's built-ins (log, settings, state, sendEvent(), input(), runIn()...) and the file's own input names
+ * (see HubitatInputFields) to an app or driver as if the script declared them. This is what a GDSL file would do,
+ * without running a script in the IDE.
  * <p>
  * The members are the fields and methods of the stub API classes (HubitatFileKind.apiClasses); only their own
  * declarations are offered, not what they inherit from Object, which the script already has.
@@ -60,6 +63,19 @@ public class HubitatMembersContributor extends NonCodeMembersContributor {
                     PsiField field = api.findFieldByName(name, false);
                     if (field != null && !processor.execute(field, state)) return;
                 }
+            }
+        }
+
+        // the file's own inputs: input name: "debugLog" -> if (debugLog)
+        if (properties) {
+            Map<String, PsiField> inputs = HubitatInputFields.of(aClass.getContainingFile());
+            if (name == null) {
+                for (PsiField field : inputs.values()) {
+                    if (!processor.execute(field, state)) return;
+                }
+            } else {
+                PsiField field = inputs.get(name);
+                if (field != null && !processor.execute(field, state)) return;
             }
         }
     }

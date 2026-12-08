@@ -56,7 +56,7 @@ public class HubitatStubsElementFinder extends PsiElementFinder {
     @Override
     public @Nullable PsiPackage findPackage(@NotNull String qualifiedName) {
         VirtualFile dir = packageDir(qualifiedName);
-        return dir != null ? new PsiPackageImpl(PsiManager.getInstance(project), qualifiedName) : null;
+        return dir != null ? new StubPackage(PsiManager.getInstance(project), qualifiedName) : null;
     }
 
     @Override
@@ -83,9 +83,24 @@ public class HubitatStubsElementFinder extends PsiElementFinder {
         for (VirtualFile child : dir.getChildren()) {
             if (!child.isDirectory() || !scope.contains(child)) continue;
             String childName = name.isEmpty() ? child.getName() : name + "." + child.getName();
-            result.add(new PsiPackageImpl(PsiManager.getInstance(project), childName));
+            result.add(new StubPackage(PsiManager.getInstance(project), childName));
         }
         return result.toArray(PsiPackage.EMPTY_ARRAY);
+    }
+
+    /**
+     * PsiPackageImpl is only valid when IntelliJ's package index has a folder for it, which it never does for the
+     * stubs (see class comment) - and an invalid package fails when an import is added
+     */
+    private static class StubPackage extends PsiPackageImpl {
+        StubPackage(PsiManager manager, String qualifiedName) {
+            super(manager, qualifiedName);
+        }
+
+        @Override
+        public boolean isValid() {
+            return !getProject().isDisposed() && packageDir(getQualifiedName()) != null;
+        }
     }
 
     private static VirtualFile packageDir(String qualifiedName) {

@@ -35,7 +35,7 @@ keep a mixed commit's subject to its user-facing part. The GitHub release also l
 
 ### Tests
 
-JUnit 5 unit tests cover the source parsing: `HubitatSource`, `AppTypeDetector` and `GroovyText`, which are
+JUnit 5 unit tests cover the source parsing: `HubitatSource`, `AppTypeDetector`, `HubitatInputs` and `GroovyText`, which are
 pure text functions with no IntelliJ classes (keep them that way, or they can't be unit tested). Code completion is
 covered by `HubitatCompletionTest`, an IntelliJ platform test (`BasePlatformTestCase`, JUnit 3 style, run through
 the vintage engine) that loads the plugin and the Groovy plugin in a headless IDE and checks what resolves. Network calls, the
@@ -146,11 +146,19 @@ All in `completion/`:
 - `HubitatFileKind` — per-file (cached) NONE / DRIVER / APP / UNKNOWN, using `parseDefinition()` and the same
   detection order as the installer; picks which API classes apply (UNKNOWN gets both).
 - `HubitatStubsElementFinder` — finds stub classes/packages by path. **Required**: IntelliJ only builds its class
-  index for `.java` files in project source roots, so stubs in a library are never found through the index.
+  index for `.java` files in project source roots, so stubs in a library are never found through the index. Same
+  reason for its `StubPackage`: a plain `PsiPackageImpl` is invalid without an indexed folder, which breaks adding an
+  import.
+- `HubitatStubsShortNamesCache` — the stub classes by short name, for class-name completion and auto-import
+  (`HubAct` → `hubitat.device.HubAction` + import). Leaves out the `com.jpage4500.hubitat.stubs` API classes.
 - `HubitatResolveScopeEnlarger` — adds the stubs to the resolve scope of Hubitat files only (so imports resolve
   there and nowhere else). The element finder only answers for scopes that contain the stubs.
 - `HubitatMembersContributor` (`org.intellij.groovy.membersContributor`) — offers the API classes' own fields and
-  methods as members of the script class, honouring the processor's name/kind hints.
+  methods as members of the script class, honouring the processor's name/kind hints, plus the file's inputs.
+- `HubitatInputFields` — Hubitat makes each `input` a variable (`input name: "debugLog"` → `if (debugLog)`). One
+  light field per input found by `HubitatInputs` (pure text: named/positional, with/without parens; runtime names
+  like `"sel_${id}"` and display-only types like `button` are skipped), typed from the input type
+  (`capability.*` → `DeviceWrapper`, a `List` of them with `multiple: true`), navigating to the input's name.
 - `HubitatStubsLibraryProvider` — shows the stubs under *External Libraries* so opening one is treated as library
   code.
 

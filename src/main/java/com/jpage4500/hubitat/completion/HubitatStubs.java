@@ -6,6 +6,7 @@ import com.intellij.psi.search.GlobalSearchScope;
 import com.intellij.psi.search.NonClasspathDirectoriesScope;
 
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -22,7 +23,11 @@ public final class HubitatStubs {
     public static final String DRIVER_API = "com.jpage4500.hubitat.stubs.DriverApi";
     public static final String APP_API = "com.jpage4500.hubitat.stubs.AppApi";
 
+    /** the plugin's own API classes: members only, never imported by a user */
+    private static final String API_PACKAGE = "com.jpage4500.hubitat.stubs";
+
     private static volatile VirtualFile root;
+    private static volatile List<String> importableClasses;
 
     private HubitatStubs() {
     }
@@ -36,6 +41,33 @@ public final class HubitatStubs {
             root = result;
         }
         return result;
+    }
+
+    /**
+     * fully qualified names of the stub classes a user can import (hubitat.device.HubAction, ..), not the API
+     * classes. Listed once: the stubs can't change while the plugin is loaded
+     */
+    public static List<String> importableClasses() {
+        List<String> result = importableClasses;
+        if (result == null) {
+            result = new ArrayList<>();
+            VirtualFile stubsRoot = getRoot();
+            if (stubsRoot != null) collectClasses(stubsRoot, "", result);
+            importableClasses = result = List.copyOf(result);
+        }
+        return result;
+    }
+
+    private static void collectClasses(VirtualFile dir, String packageName, List<String> result) {
+        if (packageName.equals(API_PACKAGE)) return;
+        for (VirtualFile child : dir.getChildren()) {
+            String name = child.getNameWithoutExtension();
+            if (child.isDirectory()) {
+                collectClasses(child, packageName.isEmpty() ? child.getName() : packageName + "." + child.getName(), result);
+            } else if ("java".equals(child.getExtension()) && !name.equals("package-info")) {
+                result.add(packageName.isEmpty() ? name : packageName + "." + name);
+            }
+        }
     }
 
     /** search scope covering just the stubs */

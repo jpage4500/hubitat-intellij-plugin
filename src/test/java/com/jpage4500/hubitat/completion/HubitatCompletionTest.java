@@ -1,9 +1,13 @@
 package com.jpage4500.hubitat.completion;
 
+import com.intellij.codeInsight.completion.CompletionType;
+import com.intellij.codeInsight.lookup.Lookup;
+import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.openapi.projectRoots.JavaSdk;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiDocCommentOwner;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMember;
 import com.intellij.psi.PsiPolyVariantReference;
 import com.intellij.psi.PsiReference;
@@ -16,7 +20,8 @@ import java.util.List;
 
 /**
  * Code completion against a real (headless) IntelliJ with the Groovy plugin: stubs resolve in Hubitat files, the
- * right API per app/driver, nothing in other Groovy files.
+ * right API per app/driver, input names as variables, class-name completion with auto-import, nothing in other
+ * Groovy files.
  */
 public class HubitatCompletionTest extends BasePlatformTestCase {
     /** a real JDK: the default mock JDK isn't in the IDE distribution */
@@ -114,6 +119,44 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
         assertNotNull("stub Javadoc", ((PsiDocCommentOwner) element.getNavigationElement()).getDocComment());
     }
 
+    public void testInputVariables() {
+        PsiElement debugLog = resolve("driver.groovy", DRIVER.formatted("if (debug<caret>Log) log.debug \"on\""));
+        assertInstanceOf(debugLog, PsiField.class);
+        assertEquals("java.lang.Boolean", ((PsiField) debugLog).getType().getCanonicalText());
+        // Cmd+click goes to the input's name
+        assertTrue(debugLog.getNavigationElement().getText().contains("debugLog"));
+
+        PsiElement switches = resolve("app.groovy", APP.formatted("switch<caret>es.each { it.currentValue(\"switch\") }"));
+        assertInstanceOf(switches, PsiField.class);
+        assertEquals("java.util.List<com.hubitat.app.DeviceWrapper>", ((PsiField) switches).getType().getCanonicalText());
+
+        // a typed variable completes like one: switches is a list of devices
+        assertResolvesTo(APP, "switches.each { it.currentVal<caret>ue(\"switch\") }", "DeviceWrapper");
+
+        // only the file's own inputs
+        assertNull(resolve("driver2.groovy", DRIVER.formatted("if (switch<caret>es) log.debug \"on\"")));
+    }
+
+    public void testAutoImport() {
+        String noImports = DRIVER.replace("import hubitat.device.HubAction\nimport hubitat.device.Protocol\n", "");
+        assertFalse(noImports.contains("import "));
+        myFixture.configureByText("driver.groovy", noImports.formatted("def action = new HubAct<caret>"));
+        myFixture.complete(CompletionType.BASIC, 2);
+        LookupElement[] items = myFixture.getLookupElements();
+        if (items != null) {
+            LookupElement hubAction = null;
+            for (LookupElement item : items) {
+                if (item.getLookupString().equals("HubAction")) hubAction = item;
+                // the plugin's own API classes are never offered
+                assertFalse(item.getLookupString(), item.getLookupString().endsWith("Api"));
+            }
+            assertNotNull("HubAction offered", hubAction);
+            myFixture.getLookup().setCurrentItem(hubAction);
+            myFixture.finishLookup(Lookup.NORMAL_SELECT_CHAR);
+        }
+        assertTrue(myFixture.getEditor().getDocument().getText().contains("import hubitat.device.HubAction"));
+    }
+
     /** a plain Groovy file (no definition(..)) gets nothing */
     public void testOtherGroovyFilesUntouched() {
         String script = """
@@ -124,6 +167,14 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
                 """;
         assertNull(resolve("plain.groovy", script.formatted("send<caret>Event(name: \"x\", value: 1)")));
         assertNull(resolve("plain2.groovy", script.replace("Hub", "Hub<caret>").formatted("")));
+        // inputs only count in a Hubitat file
+        assertNull(resolve("plain3.groovy", script.formatted("input \"x\", \"bool\"\n    if (<caret>x) println 1")));
+
+        myFixture.configureByText("plain4.groovy", "def action = new HubAct<caret>");
+        myFixture.complete(CompletionType.BASIC, 2);
+        List<String> strings = myFixture.getLookupElementStrings();
+        if (strings != null) assertDoesntContain(strings, "HubAction");
+        assertFalse(myFixture.getEditor().getDocument().getText().contains("import hubitat"));
     }
 
     private void assertResolvesTo(String template, String body, String expectedClass) {

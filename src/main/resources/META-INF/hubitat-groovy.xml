@@ -3,6 +3,7 @@
     <extensions defaultExtensionNs="com.intellij">
         <additionalLibraryRootsProvider implementation="com.jpage4500.hubitat.completion.HubitatStubsLibraryProvider"/>
         <java.elementFinder implementation="com.jpage4500.hubitat.completion.HubitatStubsElementFinder"/>
+        <java.shortNamesCache implementation="com.jpage4500.hubitat.completion.HubitatStubsShortNamesCache"/>
         <resolveScopeEnlarger implementation="com.jpage4500.hubitat.completion.HubitatResolveScopeEnlarger"/>
     </extensions>
     <extensions defaultExtensionNs="org.intellij.groovy">
