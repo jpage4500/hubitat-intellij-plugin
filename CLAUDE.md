@@ -61,8 +61,12 @@ No tool window, no services beyond persisted settings. `plugin.xml` registers:
 `HubitatAction.actionPerformed` is the whole flow:
 
 1. **Detect** — reads the selected editor's `Document` text. `parseDefinition()` locates `definition` + `(` and
-   returns the balanced paren contents (quote-aware, so parens inside strings don't fool it); no definition block
-   means it's not a Hubitat file. **Every lookup is scoped**, and that scoping is load-bearing:
+   returns the balanced paren contents; no definition block means it's not a Hubitat file. It works on
+   `GroovyText.blankComments()` copies, which replace comments (and optionally string contents) with spaces while
+   keeping the length, so an index found in one lines up with the others. It searches a copy with comments and string
+   contents blanked, so a commented-out sample `definition(...)`, `definition(` inside a string, or parens in a value
+   can't fool it. It returns the block from a copy with only comments blanked, so a stale `// name: "Old"` line
+   inside the block is ignored. **Every lookup is scoped**, and that scoping is load-bearing:
    - `name`/`namespace` are read **only from inside the `definition(...)` block**. Scanning the whole file finds
      unrelated Groovy map keys — `[name: "Netflix"]` in a `@Field` map above `metadata` used to win, so the plugin
      looked up the wrong driver and installed a duplicate.
@@ -70,11 +74,17 @@ No tool window, no services beyond persisted settings. `plugin.xml` registers:
      `// hubitat start … // hubitat end` block when present, so code like `[id: 5]` can't be mistaken for a hub id.
    - `parseValue(scope, key)` does the actual match via a cached regex, `(?<![A-Za-z0-9_])key\s*:` plus a quoted or
      bare value. The lookbehind is what stops `name` matching `fileName:`; single and double quotes both work.
-2. **Classify app vs. driver** — cascade, first hit wins: `type:` comment → regex heuristics in `isApp()`
-   (`capability "…"` / `metadata {` ⇒ driver; `page(` / `dynamicPage(` / `section(` ⇒ app) → filename containing
-   "driver"/"app" (driver checked first — "appliance-driver.groovy" contains both) → the path→isApp map cached in
-   settings → whatever the user picks in the dialog. These patterns must stay anchored: a bare `page` substring
-   matches the namespace `jpage4500`, which appears in every one of these files.
+2. **Classify app vs. driver** — `detectType()`, first hit wins, logic in `AppTypeDetector` (pure text, no IntelliJ
+   classes): `type:` comment (`app` / `device` / `driver`) → the path→isApp map cached in settings (the user's last
+   pick; it sits *above* the code heuristics so a wrong guess can be corrected once in the dialog and stays
+   corrected) → `fromSource()` heuristics on the code with comments and string contents stripped (`metadata {` /
+   `capability "…"` ⇒ driver; `page(` / `dynamicPage(` / `section(` / `mappings {` ⇒ app; then app-only
+   `definition` keys like `iconUrl:` / `parent:`) → `fromPath()`: whole words in the file name, then its folder
+   (`app`, `driver`, `device`, `drivers/`…; last word wins, so "device-manager-app" is an app) → the dialog.
+   Ordering matters: drivers also use `section(` in preferences and copy-paste app keys like `category:` /
+   `iconUrl:` into their definitions, so the driver check runs first. Patterns must stay anchored: a bare `page`
+   substring matches the namespace `jpage4500`. A path guess sets `isAppGuessed`, which makes quick install open the
+   dialog anyway.
 3. **Prompt** — `HubitatInstallDialog` (hand-built Swing `GridBagLayout`, not a `.form`) collects IP (editable
    dropdown of saved hubs) + type and doubles as the progress/results log via `addResult()`. It does *not* close on OK: `doOKAction` delegates to an
    `InstallListener`; returning `true` disables the OK button and the background work streams status into the results

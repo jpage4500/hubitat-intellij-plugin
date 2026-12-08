@@ -18,6 +18,7 @@ import com.jpage4500.hubitat.models.UserDeviceType;
 import com.jpage4500.hubitat.settings.HubitatInstallDialog;
 import com.jpage4500.hubitat.settings.HubitatSettingsState;
 import com.jpage4500.hubitat.utils.ExcludeFromSerialization;
+import com.jpage4500.hubitat.utils.GroovyText;
 import com.jpage4500.hubitat.utils.GsonHelper;
 import com.jpage4500.hubitat.utils.NetworkHelper;
 import com.jpage4500.hubitat.utils.TextUtils;
@@ -43,15 +44,6 @@ public class HubitatAction extends AnAction {
     /** matches "definition(" and "definition (" - the app/driver header block */
     private static final Pattern DEFINITION_PATTERN = Pattern.compile("\\bdefinition\\s*\\(");
 
-    /** driver-only keywords: capability "Switch", metadata { .. } */
-    private static final Pattern DRIVER_PATTERN = Pattern.compile("\\bcapability\\s+[\"']|\\bmetadata\\s*\\{");
-
-    /**
-     * app-only keywords: page(..), dynamicPage(..), section(..)
-     * NOTE: must be anchored - a bare "page" substring matches namespaces like "jpage4500"
-     */
-    private static final Pattern APP_PATTERN = Pattern.compile("\\b(?:dynamicP|p)age\\s*\\(|\\bsection\\s*[({\"']");
-
     /** cache of key -> pattern used by parseValue() */
     private static final Map<String, Pattern> keyPatternMap = new ConcurrentHashMap<>();
 
@@ -71,6 +63,8 @@ public class HubitatAction extends AnAction {
         public String namespace;
         public String hubIp;
         public Boolean isApp;
+        /** true = isApp is only a guess from the file name/folder: quick install still asks */
+        public boolean isAppGuessed;
         public Integer appId;
         @ExcludeFromSerialization
         public String text;
@@ -125,40 +119,17 @@ public class HubitatAction extends AnAction {
         // hub: 192.168.0.200
         details.hubIp = parseComment(details.text, "hub");
 
-        // get type (app or device) from comments:
-        // type: device
-        details.isApp = isApp(details.text);
-
-        if (details.isApp == null) {
-            // guess type based on filename
-            // NOTE: check "driver" first - "appliance-driver.groovy" contains both
-            if (TextUtils.containsIgnoreCase(fileName, "driver")) {
-                log.debug("isApp: filename is driver: {}", fileName);
-                details.isApp = false;
-            } else if (TextUtils.containsIgnoreCase(fileName, "app")) {
-                log.debug("isApp: filename is app: {}", fileName);
-                details.isApp = true;
-            }
-        }
-
         HubitatSettingsState state = HubitatSettingsState.getInstance();
-        if (state != null) {
-            // if IP address not specified, use saved IP address
-            if (TextUtils.isEmpty(details.hubIp)) {
-                details.hubIp = state.hubIp;
-                if (!TextUtils.isEmpty(details.hubIp)) log.debug("actionPerformed: cached IP: {}", details.hubIp);
-            }
-
-            if (details.isApp == null) {
-                // check if we cached this path -> app/driver type
-                details.isApp = state.getPathToApp(filePath);
-                if (details.isApp != null)
-                    log.debug("actionPerformed: cached isApp: {} -> {}", filePath, details.isApp);
-            }
+        // if IP address not specified, use saved IP address
+        if (TextUtils.isEmpty(details.hubIp) && state != null) {
+            details.hubIp = state.hubIp;
+            if (!TextUtils.isEmpty(details.hubIp)) log.debug("actionPerformed: cached IP: {}", details.hubIp);
         }
+
+        detectType(details, definition, filePath, state);
 
         // quick install: nothing to ask the user - skip the dialog
-        if (quickInstall && details.isApp != null && TextUtils.isValidIp(details.hubIp)) {
+        if (quickInstall && details.isApp != null && !details.isAppGuessed && TextUtils.isValidIp(details.hubIp)) {
             installInBackground(project, details, filePath);
         } else {
             showDialog(project, details, filePath, null);
@@ -261,41 +232,37 @@ public class HubitatAction extends AnAction {
     }
 
     /**
-     * Determine if this is an app or device driver
-     *
-     * @return true = app, false = device driver, null = unknown/cancel
+     * Determine if this is an app or device driver; strongest signal first:
+     * 1. "type:" comment (user said so)
+     * 2. the type last picked for this file (user said so in the dialog - otherwise a wrong code guess below
+     *    could never be corrected)
+     * 3. the code itself (metadata/capability = driver; page/section/mappings/app-only definition keys = app)
+     * 4. file name or folder ("-app", "-driver", "-device", "drivers/") - a guess: quick install still shows the dialog
      */
-    private Boolean isApp(String text) {
+    private void detectType(DriverDetails details, String definition, String filePath, HubitatSettingsState state) {
         // look for Hubitat header (optional):
         // hubitat start
         // hub: 192.168.0.200
         // type: app
         // id: 684
         // hubitat end
-        String type = parseComment(text, "type");
-        if (TextUtils.equalsIgnoreCase(type, "app")) {
-            log.debug("isApp: type=app");
-            return true;
-        } else if (TextUtils.equalsIgnoreCase(type, "device")) {
-            log.debug("isApp: type=device");
-            return false;
+        details.isApp = AppTypeDetector.fromTypeComment(parseComment(details.text, "type"));
+        if (details.isApp != null) {
+            log.debug("detectType: type comment: {}", details.isApp);
+            return;
         }
 
-        // Driver: Contains a metadata block with definition, and usually declares capability, attribute, and command.
-        // capability "Actuator"
-        // App: Contains a definition block (not inside metadata), and often uses app, section, and input for user configuration.
-        //   - Apps do not use the capability keyword
-        //
-        if (DRIVER_PATTERN.matcher(text).find()) {
-            // drivers contain capability/metadata keywords
-            log.debug("isApp: type=device (capability/metadata)");
-            return false;
-        } else if (APP_PATTERN.matcher(text).find()) {
-            log.debug("isApp: type=app (section/page)");
-            return true;
+        details.isApp = state != null ? state.getPathToApp(filePath) : null;
+        if (details.isApp != null) {
+            log.debug("detectType: cached: {} -> {}", filePath, details.isApp);
+            return;
         }
-        // unknown
-        return null;
+
+        details.isApp = AppTypeDetector.fromSource(details.text, definition);
+        if (details.isApp != null) return;
+
+        details.isApp = AppTypeDetector.fromPath(filePath);
+        details.isAppGuessed = details.isApp != null;
     }
 
     private boolean installApp(InstallProgress progress, DriverDetails details) {
@@ -439,50 +406,47 @@ public class HubitatAction extends AnAction {
      * metadata { definition(name: "x", namespace: "y") { .. } }   <- driver
      * definition(name: "x", namespace: "y")                       <- app
      *
-     * @return text *between* the parenthesis or null if not found
+     * NOTE: comments are ignored - both a commented-out definition(..) above the real one and a commented-out
+     * "// name: .." line inside it
+     *
+     * @return text *between* the parenthesis (comments blanked out) or null if not found
      */
     private String parseDefinition(String text) {
         if (TextUtils.isEmpty(text)) return null;
-        Matcher matcher = DEFINITION_PATTERN.matcher(text);
+        // both are the same length as text, so indexes line up:
+        // - code: no comments or string contents - where "definition(" and "name:" are real code
+        // - source: no comments, strings intact - what parseValue() reads the values from
+        String code = GroovyText.blankComments(text, true);
+        String source = GroovyText.blankComments(text, false);
+        Matcher matcher = DEFINITION_PATTERN.matcher(code);
         while (matcher.find()) {
             // matcher ends on the '(' itself
             int openIndex = matcher.end() - 1;
-            int closeIndex = findClosingParen(text, openIndex);
+            int closeIndex = findClosingParen(code, openIndex);
             if (closeIndex < 0) continue;
-            String definition = text.substring(openIndex + 1, closeIndex);
-            // skip any definition(..) that doesn't declare a name (eg. commented out sample code)
-            if (TextUtils.contains(definition, "name")) return definition;
+            // skip any definition(..) that doesn't declare a name (eg. a helper method named definition)
+            if (keyPattern("name").matcher(code.substring(openIndex + 1, closeIndex)).find()) {
+                return source.substring(openIndex + 1, closeIndex);
+            }
         }
         log.debug("parseDefinition: not found");
         return null;
     }
 
     /**
-     * @return index of the ')' matching the '(' at openIndex or -1; ignores parenthesis inside quotes
+     * @param code source with comments and string contents blanked (GroovyText.blankComments) - so every paren
+     *             left is real code and quotes don't need tracking
+     * @return index of the ')' matching the '(' at openIndex or -1
      */
-    private static int findClosingParen(String text, int openIndex) {
+    private static int findClosingParen(String code, int openIndex) {
         int depth = 0;
-        char quote = 0;
-        for (int i = openIndex; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (quote != 0) {
-                // inside a string - only look for the closing quote
-                if (c == '\\') i++;
-                else if (c == quote) quote = 0;
-                continue;
-            }
-            switch (c) {
-                case '\"':
-                case '\'':
-                    quote = c;
-                    break;
-                case '(':
-                    depth++;
-                    break;
-                case ')':
-                    depth--;
-                    if (depth == 0) return i;
-                    break;
+        for (int i = openIndex; i < code.length(); i++) {
+            char c = code.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth == 0) return i;
             }
         }
         return -1;
