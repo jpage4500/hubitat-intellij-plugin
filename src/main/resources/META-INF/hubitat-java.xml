@@ -1,0 +1,4 @@
+<!-- intentionally empty: exists only so the optional Java dependency in plugin.xml has a config file (an optional
+     dependency without one is flagged). Code completion itself is in hubitat-groovy.xml, which implies Java -->
+<idea-plugin>
+</idea-plugin>
