@@ -23,6 +23,35 @@ public class TextUtils {
         return IPV4_PATTERN.matcher(text).matches();
     }
 
+    /** host name: hubitat.local, my-hub */
+    private static final Pattern HOST_NAME_PATTERN = Pattern.compile(
+            "^[A-Za-z0-9]([A-Za-z0-9-]{0,62})(\\.[A-Za-z0-9]([A-Za-z0-9-]{0,62}))*$");
+
+    private static final Pattern PORT_PATTERN = Pattern.compile(":(\\d{1,5})$");
+
+    /**
+     * @return true if text is a hub address: an IPv4 address or host name, optionally with a port
+     * (192.168.0.200, 192.168.0.200:8080, hubitat.local)
+     */
+    public static boolean isValidHubAddress(String text) {
+        if (isEmpty(text)) return false;
+        String host = text;
+        java.util.regex.Matcher port = PORT_PATTERN.matcher(text);
+        if (port.find()) {
+            int value = Integer.parseInt(port.group(1));
+            if (value < 1 || value > 65535) return false;
+            host = text.substring(0, port.start());
+        }
+        // all digits and dots must be a valid IP (999.1.1.1 isn't a host name either)
+        if (host.matches("[0-9.]+")) return isValidIp(host);
+        return HOST_NAME_PATTERN.matcher(host).matches();
+    }
+
+    /** @return true if a hub address ends with a port: 192.168.0.200:8080 */
+    public static boolean hasPort(String address) {
+        return address != null && PORT_PATTERN.matcher(address).find();
+    }
+
     public static int length(CharSequence str) {
         return str != null ? str.length() : 0;
     }
