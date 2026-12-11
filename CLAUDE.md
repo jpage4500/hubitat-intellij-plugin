@@ -156,6 +156,13 @@ written to the user's project, and nothing runs: no GDSL. The `com.jpage4500.hub
 `DriverApi`, `AppApi`) aren't real Hubitat classes; their fields and methods are what a script can use without an
 import. Fields become properties (`log.debug`); closures are typed `Object` so the stubs don't need Groovy.
 
+The Z-Wave stubs are generated, don't hand-edit them: `scripts/zwave-stubs.py <dir>` reads Groovy stubs scraped from
+Hubitat's docs (a `<package>/Commands.groovy` per command class version, from jtp10181) and rewrites
+`hubitat/zwave/commands/**` (one class per file: the element finder looks classes up by path), `hubitat/zwave/Zwave.java`
+and `com/jpage4500/hubitat/stubs/zwave/*` — what `zwave.batteryV1` returns, a factory method per command. Those
+factories aren't Hubitat classes, so like the API classes they're never offered for import; their methods' named
+arguments are the command's fields (`HubitatNamedArgumentProvider`). `hubitat/zwave/Command.java` is hand-written.
+
 It can be turned off (*Settings → Tools → Hubitat → Enable code completion*, `HubitatSettingsState.codeCompletion`)
 for people with their own GDSL/stubs. Everything is gated in two places: `HubitatFileKind.of()` returns NONE and
 `HubitatStubs.getRoot()` returns null (`getBundledRoot()` ignores the setting). `CodeCompletionRefresh` applies a
