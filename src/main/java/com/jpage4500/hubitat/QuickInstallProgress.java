@@ -47,7 +47,7 @@ class QuickInstallProgress implements InstallProgress {
 
     @Override
     public void done() {
-        String type = details.isApp ? "App" : "Driver";
+        String type = details.type != null ? details.type.title : "Code";
         String message = "✅ " + type + " \"" + details.name + "\" uploaded to " + details.hubIp;
         createNotification(message, NotificationType.INFORMATION).notify(project);
     }

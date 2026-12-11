@@ -24,6 +24,9 @@ public final class HubitatSource {
     /** matches "definition(" and "definition (" - the app/driver header block */
     private static final Pattern DEFINITION_PATTERN = Pattern.compile("\\bdefinition\\s*\\(");
 
+    /** matches "library(" - a library's header block */
+    private static final Pattern LIBRARY_PATTERN = Pattern.compile("(?<![A-Za-z0-9_$.])library\\s*\\(");
+
     /** cache of key -> pattern used by parseValue() */
     private static final Map<String, Pattern> keyPatternMap = new ConcurrentHashMap<>();
 
@@ -42,13 +45,50 @@ public final class HubitatSource {
      * @return text *between* the parenthesis (comments blanked out) or null if not found
      */
     public static String parseDefinition(String text) {
+        return parseBlock(text, DEFINITION_PATTERN);
+    }
+
+    /**
+     * @param block   contents of definition(..) or library(..) - where name/namespace are read from
+     * @param library true = a library's library(..) block
+     */
+    public record Header(String block, boolean library) {
+    }
+
+    /**
+     * the header of an app/driver (definition) or, failing that, a library
+     *
+     * @return null if neither: not a Hubitat file
+     */
+    public static Header parseHeader(String text) {
+        String definition = parseDefinition(text);
+        if (definition != null) return new Header(definition, false);
+        String library = parseLibrary(text);
+        return library != null ? new Header(library, true) : null;
+    }
+
+    /**
+     * Find the contents of a library's header block (a library has no definition(..)):
+     * <p>
+     * library(name: "x", namespace: "y", author: "z", description: "..")
+     *
+     * @return text *between* the parenthesis (comments blanked out) or null if not found
+     */
+    public static String parseLibrary(String text) {
+        return parseBlock(text, LIBRARY_PATTERN);
+    }
+
+    /**
+     * @return contents of the first call matching pattern (ending on its '(') that declares a name: - or null
+     */
+    private static String parseBlock(String text, Pattern pattern) {
         if (TextUtils.isEmpty(text)) return null;
         // both are the same length as text, so indexes line up:
         // - code: no comments or string contents - where "definition(" and "name:" are real code
         // - source: no comments, strings intact - what parseValue() reads the values from
         String code = GroovyText.blankComments(text, true);
         String source = GroovyText.blankComments(text, false);
-        Matcher matcher = DEFINITION_PATTERN.matcher(code);
+        Matcher matcher = pattern.matcher(code);
         while (matcher.find()) {
             // matcher ends on the '(' itself
             int openIndex = matcher.end() - 1;
@@ -59,7 +99,7 @@ public final class HubitatSource {
                 return source.substring(openIndex + 1, closeIndex);
             }
         }
-        log.debug("parseDefinition: not found");
+        log.debug("parseBlock: not found: {}", pattern);
         return null;
     }
 

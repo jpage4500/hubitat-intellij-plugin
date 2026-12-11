@@ -7,17 +7,17 @@
 ## An IntelliJ plugin for Hubitat app/driver developers
 
 ## Features
-- Update existing app or driver on Hubitat Hub
-- Install new app or driver to Hubitat Hub
+- Update existing app, driver or library on Hubitat Hub
+- Install new app, driver or library to Hubitat Hub
 - Quick Install: bind a keyboard shortcut and upload in the background, no dialog
+- Hubs with Hub Login Security or HTTPS
 - Code completion, navigation and quick docs for the Hubitat API (`log`, `sendEvent`, `runIn`, `device`, `subscribe`…)
 - Works out whether a file is an app or a driver, and remembers your hubs
 - No changes to code required!
 
 ## Screenshots
-<img src="docs/screenshot_driver_update.png" width="300"/>
-<img src="docs/screenshot_install.png" width="300"/>
-<img src="docs/screenshot_settings.png" width="300"/>
+<img src="docs/screenshot_driver_update.png" height="300"/>
+<img src="docs/screenshot_settings.png" height="300"/>
 
 ## Install
 Works in IntelliJ IDEA and other JetBrains IDEs (2023.3 or newer).
@@ -61,7 +61,8 @@ The plugin will **first** check if you have the following comments defined in yo
 // id: 1782
 // hubitat end
 ```
-`type` can be `app`, `device` or `driver`. A one-line `/* id: 1782 */` comment works too.
+`type` can be `app`, `device` or `driver`. A one-line `/* id: 1782 */` comment works too. `hub` can include a port
+(`192.168.0.200:8080`) or be a host name.
 
 However, none of this is required. The plugin is designed to work without adding anything to your code.
 
@@ -74,7 +75,19 @@ When you run the plugin, you'll be prompted to enter the Hubitat IP and select a
   guessed wrong, correct it once in the dialog and it sticks.
 - If you don't have "id: 1234" defined in the code, the plugin will **lookup the ID** for you.
 - If the app or driver doesn't exist, the plugin will **install** a new app/driver for you.
+- Libraries (a file with a `library(name: …, namespace: …)` block) are installed and updated the same way.
 - Hubs you've used are offered in a dropdown; manage the list in **Settings → Tools → Hubitat**.
+
+### Hub Login Security and HTTPS
+If your hub has **Hub Login Security** turned on, or you want to connect over HTTPS, edit the hub in
+**Settings → Tools → Hubitat** (or use the *HTTPS / login…* link in the install dialog):
+
+- **Use HTTPS**: connects to `https://<hub>:8443` (add a port to the address to use another one). *Accept the hub's
+  self-signed certificate* is on by default, since a hub's certificate is self-signed.
+- **Hub Login Security**: the user name and password are used to log in before each upload. The password is kept in
+  the IDE's password safe (the system keychain), not in the settings file.
+
+If the hub answers with a redirect to its login page, the install log says so and points to these settings.
 
 ### Quick install (keyboard shortcut)
 The toolbar icon always opens the install dialog. For a one-keystroke upload, bind a shortcut to
@@ -93,6 +106,18 @@ In a Hubitat app or driver (any Groovy file with a `definition(...)` block), the
   goes to the input. `capability.*` inputs are typed as devices (a list with `multiple: true`)
 - Hubitat classes like `hubitat.device.HubAction` resolve; typing `HubAct` offers the class and adds the import
 - Quick docs (Ctrl+Q / F1) and Cmd/Ctrl+click on a built-in show a short description
+- Options maps complete their keys: `input name: "x", type: "bool", ` offers `title`, `defaultValue`, `required`…;
+  same for `sendEvent`, `httpGet`, `page`, `href` and both kinds of `definition`
+- Methods the hub calls by name aren't reported as unused: `installed`, `updated`, `parse`, the commands of the
+  driver's capabilities (`capability "Switch"` → `on`, `off`) and `command "name"`s, and handlers named in a string
+  (`runIn(1800, "logsOff")`, `subscribe(sw, "switch", "switchHandler")`, `page(name: "mainPage")`)
+- Libraries get both the app and the driver API
+
+### API docs from your hub
+Hub platform 2.5.2 and newer serve their own API documentation. When it's available, Quick Documentation shows it
+instead of the short built-in descriptions: every overload with its full description, and a link to the hub's API
+documentation page. The docs come from your default hub (the one used last), download in the background, and are
+kept so they still work while the hub is offline. Turn this off in **Settings → Tools → Hubitat**.
 
 Other Groovy files are left alone, and nothing is added to your project. It needs the Groovy plugin (bundled with
 IntelliJ IDEA); install and upload work without it. If you use your own GDSL or stubs, turn it off in

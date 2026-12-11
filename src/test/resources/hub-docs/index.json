@@ -1,0 +1,49 @@
+{
+  "schemaVersion": 1,
+  "firmwareVersion": "2.5.2.100",
+  "contentRevision": "r1",
+  "pages": [
+    {
+      "id": "deviceExecutor",
+      "kind": "class",
+      "className": "com.hubitat.hub.executor.DeviceExecutor",
+      "label": "Driver methods",
+      "extendsPageIds": ["baseExecutor"],
+      "methods": [
+        {"id": "deviceExecutor.sendEvent", "kind": "method", "name": "sendEvent", "signature": "void sendEvent(Map properties)", "summary": "Creates an event for this device."}
+      ],
+      "properties": [
+        {"id": "deviceExecutor.device", "kind": "property", "name": "device", "type": "DeviceWrapper", "summary": "The device this driver runs for."}
+      ]
+    },
+    {
+      "id": "appExecutor",
+      "kind": "class",
+      "className": "com.hubitat.hub.executor.AppExecutor",
+      "extendsPageIds": ["baseExecutor"],
+      "methods": [
+        {"id": "appExecutor.subscribe.1", "kind": "method", "name": "subscribe", "signature": "void subscribe(DeviceWrapper device, String attributeName, String handlerMethod)", "summary": "Subscribes to a device's events."},
+        {"id": "appExecutor.subscribe.2", "kind": "method", "name": "subscribe", "signature": "void subscribe(Location location, String handlerMethod)", "summary": "Subscribes to location events."}
+      ]
+    },
+    {
+      "id": "baseExecutor",
+      "kind": "class",
+      "className": "com.hubitat.hub.executor.BaseExecutor",
+      "methods": [
+        {"id": "baseExecutor.runIn", "kind": "method", "name": "runIn", "signature": "void runIn(Long delayInSeconds, String handlerMethod, Map options = null)", "summary": "Runs a method after a delay."},
+        {"id": "baseExecutor.getLog", "kind": "method", "name": "getLog", "signature": "Log getLog()", "summary": "The logger."}
+      ]
+    },
+    {
+      "id": "deviceWrapper",
+      "kind": "class",
+      "className": "com.hubitat.app.DeviceWrapper",
+      "methods": [
+        {"id": "deviceWrapper.currentValue", "kind": "method", "name": "currentValue", "signature": "Object currentValue(String attributeName)", "summary": "The attribute's current value."}
+      ]
+    },
+    {"id": "../evil", "kind": "class", "className": "x.Y"}
+  ],
+  "guides": []
+}

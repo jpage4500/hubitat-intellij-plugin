@@ -3,11 +3,17 @@ package com.jpage4500.hubitat.utils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLSocketFactory;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.X509TrustManager;
 import java.io.*;
 import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.cert.X509Certificate;
 import java.util.List;
 import java.util.Map;
 import java.util.zip.GZIPInputStream;
@@ -16,12 +22,72 @@ import java.util.zip.InflaterInputStream;
 public class NetworkHelper {
     private static final Logger log = LoggerFactory.getLogger(NetworkHelper.class);
 
+    private static final int CONNECT_TIMEOUT_MS = 5000;
+    /** the hub compiles the code before it answers an upload: a big app on a busy hub takes a while */
+    private static final int READ_TIMEOUT_MS = 30000;
+
     // Simple cookie store for all requests (not domain/path specific)
     private final Map<String, String> cookieStore = new java.util.HashMap<>();
+
+    /** accept any HTTPS certificate: a hub's certificate is self-signed */
+    private final boolean trustAllCertificates;
 
     public static class HttpResponse {
         public int status;                          // -1 for error
         public String body;                         // response body or error message
+        /** Location header of a redirect (eg: to the hub's login page), or null */
+        public String location;
+    }
+
+    public NetworkHelper() {
+        this(false);
+    }
+
+    public NetworkHelper(boolean trustAllCertificates) {
+        this.trustAllCertificates = trustAllCertificates;
+    }
+
+    public boolean hasCookie(String name) {
+        return cookieStore.containsKey(name);
+    }
+
+    private HttpURLConnection open(String urlStr, String method) throws Exception {
+        URL url = URI.create(urlStr).toURL();
+        HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+        if (trustAllCertificates && conn instanceof HttpsURLConnection https) {
+            https.setSSLSocketFactory(trustAllSocketFactory());
+            https.setHostnameVerifier((hostname, session) -> true);
+        }
+        conn.setRequestMethod(method);
+        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        conn.setReadTimeout(READ_TIMEOUT_MS);
+        conn.setInstanceFollowRedirects(false);
+        return conn;
+    }
+
+    private static SSLSocketFactory trustAllSocketFactory;
+
+    private static synchronized SSLSocketFactory trustAllSocketFactory() throws Exception {
+        if (trustAllSocketFactory == null) {
+            TrustManager trustAll = new X509TrustManager() {
+                @Override
+                public void checkClientTrusted(X509Certificate[] chain, String authType) {
+                }
+
+                @Override
+                public void checkServerTrusted(X509Certificate[] chain, String authType) {
+                }
+
+                @Override
+                public X509Certificate[] getAcceptedIssuers() {
+                    return new X509Certificate[0];
+                }
+            };
+            SSLContext context = SSLContext.getInstance("TLS");
+            context.init(null, new TrustManager[]{trustAll}, null);
+            trustAllSocketFactory = context.getSocketFactory();
+        }
+        return trustAllSocketFactory;
     }
 
     public HttpResponse getRequest(String urlStr) {
@@ -32,17 +98,13 @@ public class NetworkHelper {
     public HttpResponse getRequest(String urlStr, Map<String, String> headers) {
         HttpResponse response = new HttpResponse();
         try {
-            URL url = URI.create(urlStr).toURL();
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(5000);
-            conn.setReadTimeout(5000);
-            conn.setInstanceFollowRedirects(false);
+            HttpURLConnection conn = open(urlStr, "GET");
 
             addHeaders(conn, headers);
             addCookies(conn);
 
             response.status = conn.getResponseCode();
+            response.location = conn.getHeaderField("Location");
             log.debug("getRequest: {}, http:{}", urlStr, response.status);
             storeCookies(conn.getHeaderFields());
             // http:302 has no body
@@ -52,7 +114,7 @@ public class NetworkHelper {
             }
 
             InputStream inputStream = getInputStream(conn);
-            try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream))) {
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream, StandardCharsets.UTF_8))) {
                 StringBuilder sb = new StringBuilder();
                 String line;
                 while ((line = reader.readLine()) != null) {
@@ -89,10 +151,7 @@ public class NetworkHelper {
     public HttpResponse postRequest(String urlStr, String body, Map<String, String> headers) {
         HttpResponse response = new HttpResponse();
         try {
-            URL url = URI.create(urlStr).toURL();
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
-            conn.setInstanceFollowRedirects(false);
+            HttpURLConnection conn = open(urlStr, "POST");
             conn.setDoOutput(true);
 
             addHeaders(conn, headers);
@@ -105,6 +164,7 @@ public class NetworkHelper {
             }
 
             response.status = conn.getResponseCode();
+            response.location = conn.getHeaderField("Location");
             log.debug("postRequest: {}, http:{}, bodyLen:{}", urlStr, response.status, body.length());
             storeCookies(conn.getHeaderFields());
             // http:302 has no body

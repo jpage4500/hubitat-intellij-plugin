@@ -1,12 +1,12 @@
 package com.jpage4500.hubitat.settings;
 
-import com.intellij.codeInsight.daemon.DaemonCodeAnalyzer;
 import com.intellij.openapi.application.WriteAction;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.project.ProjectManager;
 import com.intellij.openapi.roots.AdditionalLibraryRootsListener;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiManager;
+import com.intellij.util.FileContentUtil;
 import com.jpage4500.hubitat.completion.HubitatStubs;
 
 import java.util.List;
@@ -32,9 +32,10 @@ final class CodeCompletionRefresh {
                         HubitatStubs.LIBRARY_NAME, enabled ? List.of() : roots, enabled ? roots : List.of(),
                         HubitatStubs.LIBRARY_ID));
             }
-            // resolve results and resolve scopes are cached; then re-highlight open editors
+            // resolve results and resolve scopes are cached; then re-highlight open editors by reparsing them
+            // (not DaemonCodeAnalyzer.restart(): deprecated in 2025.3+, and its replacement isn't in 233)
             PsiManager.getInstance(project).dropPsiCaches();
-            DaemonCodeAnalyzer.getInstance(project).restart();
+            FileContentUtil.reparseFiles(project, List.of(), true);
         }
     }
 }

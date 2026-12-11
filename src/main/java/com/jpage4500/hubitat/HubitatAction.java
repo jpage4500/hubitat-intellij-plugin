@@ -12,9 +12,11 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.jpage4500.hubitat.docs.HubDocsService;
 import com.jpage4500.hubitat.models.InstallRequest;
 import com.jpage4500.hubitat.models.InstallResult;
 import com.jpage4500.hubitat.models.UserDeviceType;
+import com.jpage4500.hubitat.settings.HubConfig;
 import com.jpage4500.hubitat.settings.HubitatInstallDialog;
 import com.jpage4500.hubitat.settings.HubitatSettingsState;
 import com.jpage4500.hubitat.utils.ExcludeFromSerialization;
@@ -48,16 +50,23 @@ public class HubitatAction extends AnAction {
     public static class DriverDetails {
         public String name;
         public String namespace;
+        /** hub address: IP or host name, optionally with a port */
         public String hubIp;
-        public Boolean isApp;
-        /** true = isApp is only a guess from the file name/folder: quick install still asks */
-        public boolean isAppGuessed;
+        /** null = unknown (ask) */
+        public CodeType type;
+        /** true = type is only a guess from the file name/folder: quick install still asks */
+        public boolean typeGuessed;
         public Integer appId;
         @ExcludeFromSerialization
         public String text;
+        /** how to connect to hubIp (HTTPS, login); looked up from settings on the EDT before installing */
+        @ExcludeFromSerialization
+        public HubConfig hubConfig;
         // NOTE: not shared between runs - the HUBSESSION cookie is tied to a single hub
         @ExcludeFromSerialization
         public NetworkHelper networkHelper;
+        /** true once logged in to the hub (Hub Login Security) */
+        public boolean loggedIn;
     }
 
     @Override
@@ -84,21 +93,22 @@ public class HubitatAction extends AnAction {
 
         log.debug("actionPerformed: {}", fileName);
 
-        // check if this looks like a Hubitat app/driver
+        // check if this looks like a Hubitat app/driver/library
         // definition(name: "File Manager Device", namespace: "jpage4500", author: "Joe Page") {
-        String definition = HubitatSource.parseDefinition(details.text);
-        if (definition == null) {
+        // library(name: "Utils", namespace: "jpage4500", author: "Joe Page")
+        HubitatSource.Header header = HubitatSource.parseHeader(details.text);
+        if (header == null) {
             log.error("actionPerformed: invalid app/driver file");
-            showWarning(project, "This does not appear to be a Hubitat app or device driver (missing definition).");
+            showWarning(project, "This does not appear to be a Hubitat app, device driver or library (missing definition).");
             return;
         }
 
         // NOTE: only look *inside* definition(..) - files often contain unrelated "name:" values
         // eg: @Field static final Map APPS = ["com.netflix.ninja": [name: "Netflix"], ..]
-        details.name = HubitatSource.parseValue(definition, "name");
-        details.namespace = HubitatSource.parseValue(definition, "namespace");
+        details.name = HubitatSource.parseValue(header.block(), "name");
+        details.namespace = HubitatSource.parseValue(header.block(), "namespace");
         if (TextUtils.isEmptyAny(details.name, details.namespace)) {
-            showWarning(project, "This does not appear to be a Hubitat app or device driver (missing name/namespace).");
+            showWarning(project, "This does not appear to be a Hubitat app, device driver or library (missing name/namespace).");
             return;
         }
 
@@ -113,10 +123,14 @@ public class HubitatAction extends AnAction {
             if (!TextUtils.isEmpty(details.hubIp)) log.debug("actionPerformed: cached IP: {}", details.hubIp);
         }
 
-        detectType(details, definition, filePath, state);
+        if (header.library()) {
+            details.type = CodeType.LIBRARY;
+        } else {
+            detectType(details, header.block(), filePath, state);
+        }
 
         // quick install: nothing to ask the user - skip the dialog
-        if (quickInstall && details.isApp != null && !details.isAppGuessed && TextUtils.isValidIp(details.hubIp)) {
+        if (quickInstall && details.type != null && !details.typeGuessed && TextUtils.isValidHubAddress(details.hubIp)) {
             installInBackground(project, details, filePath);
         } else {
             showDialog(project, details, filePath, null);
@@ -131,20 +145,20 @@ public class HubitatAction extends AnAction {
     private void showDialog(Project project, DriverDetails details, String filePath, String results) {
         HubitatSettingsState state = HubitatSettingsState.getInstance();
         List<String> hubs = state != null ? state.hubList() : List.of();
-        HubitatInstallDialog dialog = new HubitatInstallDialog(project, hubs, details.hubIp, details.isApp);
+        HubitatInstallDialog dialog = new HubitatInstallDialog(project, hubs, details.hubIp, details.type);
         if (TextUtils.notEmpty(results)) dialog.setResult(results);
-        dialog.setListener((selectedIp, selectedIsApp) -> {
-            if (selectedIsApp == null) {
+        dialog.setListener((selectedHub, selectedType) -> {
+            if (selectedType == null) {
                 dialog.addResult("Select an app/driver type to continue");
                 log.warn("app/driver not selected ");
                 return false;
-            } else if (!TextUtils.isValidIp(selectedIp)) {
-                dialog.addResult("Invalid IP address");
-                log.warn("Invalid IP address: {}", selectedIp);
+            } else if (!TextUtils.isValidHubAddress(selectedHub)) {
+                dialog.addResult("Invalid hub address: enter an IP address or host name");
+                log.warn("Invalid hub address: {}", selectedHub);
                 return false;
             }
-            details.hubIp = selectedIp;
-            details.isApp = selectedIsApp;
+            details.hubIp = selectedHub;
+            details.type = selectedType;
             saveSelection(details, filePath);
 
             // run network requests on background thread
@@ -181,22 +195,32 @@ public class HubitatAction extends AnAction {
     }
 
     /**
-     * remember the hub (default + dropdown list) and this file's app/driver type
+     * remember the hub (default + dropdown list) and this file's app/driver type, and look up how to connect to the
+     * hub (HTTPS, login)
      * NOTE: call on the EDT
      */
     private void saveSelection(DriverDetails details, String filePath) {
         HubitatSettingsState state = HubitatSettingsState.getInstance();
-        if (state == null) return;
+        if (state == null) {
+            details.hubConfig = new HubConfig(details.hubIp);
+            return;
+        }
         state.useHub(details.hubIp);
-        state.setPathToApp(filePath, details.isApp);
+        // a library is always known from its library(..) block - nothing to remember
+        if (details.type != CodeType.LIBRARY) state.setPathToApp(filePath, details.type == CodeType.APP);
+        details.hubConfig = state.hubConfig(details.hubIp);
     }
 
     /**
      * update (or install) the app/driver; runs on a background thread and reports through progress
      */
     private void install(InstallProgress progress, DriverDetails details) {
+        if (details.hubConfig == null) details.hubConfig = new HubConfig(details.hubIp);
+        HubConfig hub = details.hubConfig;
         // new session (cookie store) per install; the hub IP may have changed
-        details.networkHelper = new NetworkHelper();
+        details.networkHelper = HubClient.newSession(hub);
+        details.loggedIn = false;
+        if (hub.loginEnabled() && !login(progress, details)) return;
 
         // get app/driver id from comments:
         // id: 1711
@@ -219,6 +243,23 @@ public class HubitatAction extends AnAction {
     }
 
     /**
+     * Hub Login Security: log in once per install (see HubClient.login)
+     *
+     * @return true if logged in
+     */
+    private boolean login(InstallProgress progress, DriverDetails details) {
+        progress.addResult("\uD83D\uDD39 Logging in to the hub as " + details.hubConfig.username + "...");
+        String error = HubClient.login(details.networkHelper, details.hubConfig);
+        if (error != null) {
+            progress.addResult("❌ " + error);
+            progress.failed();
+            return false;
+        }
+        details.loggedIn = true;
+        return true;
+    }
+
+    /**
      * Determine if this is an app or device driver; strongest signal first:
      * 1. "type:" comment (user said so)
      * 2. the type last picked for this file (user said so in the dialog - otherwise a wrong code guess below
@@ -233,23 +274,23 @@ public class HubitatAction extends AnAction {
         // type: app
         // id: 684
         // hubitat end
-        details.isApp = AppTypeDetector.fromTypeComment(HubitatSource.parseComment(details.text, "type"));
-        if (details.isApp != null) {
-            log.debug("detectType: type comment: {}", details.isApp);
+        details.type = CodeType.fromIsApp(AppTypeDetector.fromTypeComment(HubitatSource.parseComment(details.text, "type")));
+        if (details.type != null) {
+            log.debug("detectType: type comment: {}", details.type);
             return;
         }
 
-        details.isApp = state != null ? state.getPathToApp(filePath) : null;
-        if (details.isApp != null) {
-            log.debug("detectType: cached: {} -> {}", filePath, details.isApp);
+        details.type = CodeType.fromIsApp(state != null ? state.getPathToApp(filePath) : null);
+        if (details.type != null) {
+            log.debug("detectType: cached: {} -> {}", filePath, details.type);
             return;
         }
 
-        details.isApp = AppTypeDetector.fromSource(details.text, definition);
-        if (details.isApp != null) return;
+        details.type = CodeType.fromIsApp(AppTypeDetector.fromSource(details.text, definition));
+        if (details.type != null) return;
 
-        details.isApp = AppTypeDetector.fromPath(filePath);
-        details.isAppGuessed = details.isApp != null;
+        details.type = CodeType.fromIsApp(AppTypeDetector.fromPath(filePath));
+        details.typeGuessed = details.type != null;
     }
 
     private boolean installApp(InstallProgress progress, DriverDetails details) {
@@ -261,47 +302,48 @@ public class HubitatAction extends AnAction {
 //            TITLE, Messages.getQuestionIcon());
 //        if (rc != Messages.YES) return false;
 
-        String type = details.isApp ? "/app" : "/driver";
-        String createUrl = "http://" + details.hubIp + type + "/create";
-        // NOTE: this GET is what hands us the HUBSESSION cookie used by the POST below
+        String baseUrl = details.hubConfig.baseUrl();
+        String createUrl = baseUrl + details.type.createBase + "/create";
+        // NOTE: this GET is what hands us the HUBSESSION cookie used by the POST below (unless logged in already)
         details.networkHelper.getRequest(createUrl, getHeaders(details));
 
-        // install new app/driver
+        // install new app/driver/library
         // POST http://192.168.0.200/driver/saveOrUpdateJson
         // POST http://192.168.0.200/app/saveOrUpdateJson
-        String urlStr = "http://" + details.hubIp + type + "/saveOrUpdateJson";
+        // POST http://192.168.0.200/library/saveOrUpdateJson
+        String urlStr = baseUrl + details.type.createBase + "/saveOrUpdateJson";
 
         Map<String, String> headers = new HashMap<>();
         headers.put("Accept", "*/*");
         headers.put("Accept-Encoding", "gzip, deflate");
         headers.put("Accept-Language", "en-US,en;q=0.9");
-        headers.put("Content-Type", "application/json");
-        headers.put("Host", details.hubIp);
-        headers.put("Origin", "http://" + details.hubIp);
+        headers.put("Content-Type", "application/json; charset=UTF-8");
+        headers.put("Origin", baseUrl);
         headers.put("Referer", createUrl);
         headers.put("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/141.0.0.0 Safari/537.36");
 
         InstallRequest request = new InstallRequest();
         request.source = details.text;
+        // a library is created from its source alone: {"source": ".."}
+        if (details.type == CodeType.LIBRARY) request.version = null;
 
         NetworkHelper.HttpResponse response = details.networkHelper.postRequest(urlStr, GsonHelper.toJson(request), headers);
-        return handleResult(progress, response);
+        return handleResult(progress, details, response);
     }
 
     private boolean updateApp(InstallProgress progress, DriverDetails details) {
-        String type = details.isApp ? "/app" : "/device";
         progress.addResult("\uD83D\uDD39 Updating " + typeName(details) + " on Hubitat...");
 
         // POST /device/ideUpdate?id=885 HTTP/1.1
-        String urlStr = "http://" + details.hubIp + type + "/ideUpdate?id=" + details.appId;
+        String urlStr = details.hubConfig.baseUrl() + details.type.updatePath + "?id=" + details.appId;
         Map<String, String> headers = getHeaders(details);
         NetworkHelper.HttpResponse response = details.networkHelper.postRequest(urlStr, details.text, headers);
-        return handleResult(progress, response);
+        return handleResult(progress, details, response);
     }
 
-    private boolean handleResult(InstallProgress progress, NetworkHelper.HttpResponse response) {
+    private boolean handleResult(InstallProgress progress, DriverDetails details, NetworkHelper.HttpResponse response) {
         if (response.status != 200) {
-            showError(progress, response);
+            showError(progress, details, response);
             return false;
         }
         InstallResult result = GsonHelper.fromJson(response.body, InstallResult.class);
@@ -314,6 +356,8 @@ public class HubitatAction extends AnAction {
 
         progress.addResult("✅ Success!");
         progress.done();
+        // the hub is reachable: a good time to fetch its API docs (no-op if done recently)
+        HubDocsService.getInstance().refresh(false);
         return true;
     }
 
@@ -325,7 +369,8 @@ public class HubitatAction extends AnAction {
     private boolean lookupAppId(InstallProgress progress, DriverDetails details) {
         // http://192.168.0.200/hub2/userDeviceTypes
         // http://192.168.0.200/hub2/userAppTypes
-        String urlStr = "http://" + details.hubIp + "/hub2/" + (details.isApp ? "userAppTypes" : "userDeviceTypes");
+        // http://192.168.0.200/hub2/userLibraries
+        String urlStr = details.hubConfig.baseUrl() + details.type.listPath;
 
         String type = typeName(details);
         progress.addResult("\uD83D\uDD39 Looking up " + type + " ID for \"" + details.name + "\"...");
@@ -333,7 +378,7 @@ public class HubitatAction extends AnAction {
         Map<String, String> headers = getHeaders(details);
         NetworkHelper.HttpResponse response = details.networkHelper.getRequest(urlStr, headers);
         if (response.status != 200) {
-            showError(progress, response);
+            showError(progress, details, response);
             return false;
         }
 
@@ -367,21 +412,31 @@ public class HubitatAction extends AnAction {
     }
 
     private String typeName(DriverDetails details) {
-        return details.isApp ? "app" : "driver";
+        return details.type.label;
     }
 
-    private void showError(InstallProgress progress, NetworkHelper.HttpResponse response) {
-        // NOTE: body is null when the hub replies with no content (eg. a 302 redirect to the login page)
-        String error = TextUtils.notEmpty(response.body) ? response.body : "HTTP " + response.status;
+    private void showError(InstallProgress progress, DriverDetails details, NetworkHelper.HttpResponse response) {
+        String error;
+        if (response.status >= 300 && response.status < 400) {
+            // a redirect (to the login page) instead of an answer: Hub Login Security
+            String hub = details.hubConfig != null ? details.hubConfig.address : details.hubIp;
+            error = details.loggedIn
+                    ? "The hub asked to log in again (HTTP " + response.status + ")"
+                    : "The hub wants a login (HTTP " + response.status + "): if Hub Login Security is on, add the " +
+                    "user name and password for " + hub + " in Settings → Tools → Hubitat";
+        } else {
+            // NOTE: body is null when the hub replies with no content
+            error = TextUtils.notEmpty(response.body) ? response.body : "HTTP " + response.status;
+        }
         progress.addResult("❌ " + error);
         progress.failed();
     }
 
     private Map<String, String> getHeaders(DriverDetails details) {
         Map<String, String> headers = new HashMap<>();
-        headers.put("Content-Type", "text/plain; charset=ISO-8859-1");
-        headers.put("Origin", "http://" + details.hubIp);
-        headers.put("Host", details.hubIp + ":8080");
+        // NOTE: the body is sent as UTF-8 (NetworkHelper); saying otherwise garbles any non-ASCII character (°, é, emoji)
+        headers.put("Content-Type", "text/plain; charset=UTF-8");
+        headers.put("Origin", details.hubConfig.baseUrl());
         headers.put("User-Agent", "Apache-HttpClient/4.5.14 (Java/21.0.8)");
         headers.put("Accept-Encoding", "gzip,deflate");
         return headers;

@@ -19,7 +19,7 @@ public enum HubitatFileKind {
     NONE(List.of()),
     DRIVER(List.of(HubitatStubs.COMMON_API, HubitatStubs.DRIVER_API)),
     APP(List.of(HubitatStubs.COMMON_API, HubitatStubs.APP_API)),
-    /** has a definition(..) but can't tell which: offer both rather than flag valid code */
+    /** has a definition(..) but can't tell which, or a library: offer both rather than flag valid code */
     UNKNOWN(List.of(HubitatStubs.COMMON_API, HubitatStubs.DRIVER_API, HubitatStubs.APP_API));
 
     /** fully qualified names of the stub classes whose members the file can use without an import */
@@ -42,7 +42,10 @@ public enum HubitatFileKind {
     private static HubitatFileKind detect(PsiFile file) {
         String text = file.getText();
         String definition = HubitatSource.parseDefinition(text);
-        if (definition == null) return NONE;
+        if (definition == null) {
+            // a library's code ends up in apps and drivers alike: offer both APIs
+            return HubitatSource.parseLibrary(text) != null ? UNKNOWN : NONE;
+        }
         VirtualFile vFile = file.getVirtualFile();
         String path = vFile != null ? vFile.getPath() : null;
         // same order as the installer: type comment, then the user's last pick, then code and path heuristics

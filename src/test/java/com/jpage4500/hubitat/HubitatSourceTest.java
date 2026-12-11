@@ -4,7 +4,10 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HubitatSourceTest {
 
@@ -203,6 +206,36 @@ class HubitatSourceTest {
         void ignoresCode() {
             assertNull(HubitatSource.parseComment("def m = [id: 5]\nsendEvent(name: 'x', id: 6)", "id"));
             assertEquals("7", HubitatSource.parseComment("def m = [id: 5]\n// id: 7", "id"));
+        }
+    }
+
+    @Nested
+    class ParseHeader {
+        @Test
+        void library() {
+            HubitatSource.Header header = HubitatSource.parseHeader(
+                    "library(name: \"Utils\", namespace: \"jp\", author: \"me\", description: \"x\")\n\ndef helper() {}");
+            assertNotNull(header);
+            assertTrue(header.library());
+            assertEquals("Utils", HubitatSource.parseValue(header.block(), "name"));
+            assertEquals("jp", HubitatSource.parseValue(header.block(), "namespace"));
+        }
+
+        @Test
+        void definitionWinsOverLibraryMention() {
+            // an app that includes a library and calls something named library(..)
+            HubitatSource.Header header = HubitatSource.parseHeader(
+                    "#include jp.Utils\ndefinition(name: \"App\", namespace: \"jp\")\ndef x() { library(name: 'y') }");
+            assertNotNull(header);
+            assertFalse(header.library());
+            assertEquals("App", HubitatSource.parseValue(header.block(), "name"));
+        }
+
+        @Test
+        void commentedOutOrQualifiedLibraryIsNotOne() {
+            assertNull(HubitatSource.parseHeader("// library(name: \"x\", namespace: \"y\")\ndef a() {}"));
+            assertNull(HubitatSource.parseHeader("def a() { foo.library(name: \"x\") }"));
+            assertNull(HubitatSource.parseHeader("def a() {}"));
         }
     }
 }

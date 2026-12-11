@@ -7,8 +7,6 @@ import com.intellij.openapi.keymap.KeymapUtil;
 import com.intellij.openapi.options.Configurable;
 import com.intellij.openapi.options.ShowSettingsUtil;
 import com.intellij.openapi.options.ex.Settings;
-import com.intellij.openapi.ui.InputValidator;
-import com.intellij.openapi.ui.Messages;
 import com.intellij.ui.CollectionListModel;
 import com.intellij.ui.TitledSeparator;
 import com.intellij.ui.ToolbarDecorator;
@@ -30,33 +28,39 @@ import java.awt.event.ComponentAdapter;
 import java.awt.event.ComponentEvent;
 import java.awt.event.HierarchyEvent;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Settings → Tools → Hubitat
  */
 public class HubitatSettingsComponent {
     private final JPanel panel;
-    private final CollectionListModel<String> hubModel = new CollectionListModel<>();
+    private final CollectionListModel<HubConfig> hubModel = new CollectionListModel<>();
     private final ActionLink shortcutLink;
     private final JBCheckBox codeCompletionBox;
+    private final JBCheckBox hubDocsBox;
+    /**
+     * password changes made in this page, saved by apply(): address -> new password ("" = remove)
+     * NOTE: passwords live in the IDE's password safe, not in the settings file
+     */
+    private final Map<String, String> passwordChanges = new HashMap<>();
 
     /** code completion lives in hubitat-groovy.xml, loaded only with this plugin */
     private static final PluginId GROOVY_PLUGIN = PluginId.getId("org.intellij.groovy");
 
     public HubitatSettingsComponent() {
-        JBList<String> hubList = new JBList<>(hubModel);
+        JBList<HubConfig> hubList = new JBList<>(hubModel);
         hubList.getEmptyText().setText("No hubs saved yet");
         JPanel hubPanel = ToolbarDecorator.createDecorator(hubList)
-                .setAddAction(button -> {
-                    String ip = askForIp(null);
-                    if (ip != null && !hubModel.contains(ip)) hubModel.add(ip);
-                })
-                .setEditAction(button -> {
-                    int index = hubList.getSelectedIndex();
-                    if (index < 0) return;
-                    String ip = askForIp(hubModel.getElementAt(index));
-                    if (ip != null) hubModel.setElementAt(ip, index);
+                .setAddAction(button -> editHub(-1))
+                .setEditAction(button -> editHub(hubList.getSelectedIndex()))
+                .setRemoveAction(button -> {
+                    for (HubConfig hub : hubList.getSelectedValuesList()) {
+                        hubModel.remove(hub);
+                        passwordChanges.put(hub.address, "");
+                    }
                 })
                 .createPanel();
         hubPanel.setPreferredSize(JBUI.size(300, 140));
@@ -72,15 +76,22 @@ public class HubitatSettingsComponent {
         codeCompletionBox.setEnabled(groovyAvailable);
         WrappingText completionText = new WrappingText(
                 "Autocomplete Hubitat methods, inputs and classes in apps and drivers.");
+        hubDocsBox = new JBCheckBox("Show the hub's own API documentation in Quick Documentation");
+        hubDocsBox.setEnabled(groovyAvailable);
+        WrappingText hubDocsText = new WrappingText(
+                "Downloads the API docs from the default hub (the one used last) and keeps a copy for when it's " +
+                        "offline. Needs hub platform 2.5.2 or newer; otherwise the built-in descriptions are shown.");
         // the shortcut may have changed in Keymap since this page was built; refresh whenever it's shown
         panel = FormBuilder.createFormBuilder()
-                .addLabeledComponent(new JBLabel("Hub IP addresses:"), hubPanel, true)
+                .addLabeledComponent(new JBLabel("Hubs:"), hubPanel, true)
                 .addComponent(new TitledSeparator("Quick Install"), JBUI.scale(16))
                 .addComponent(quickText)
                 .addComponent(shortcutLink, JBUI.scale(8))
                 .addComponent(new TitledSeparator("Code Completion"), JBUI.scale(16))
                 .addComponent(codeCompletionBox)
                 .addComponent(completionText, JBUI.scale(4))
+                .addComponent(hubDocsBox, JBUI.scale(8))
+                .addComponent(hubDocsText, JBUI.scale(4))
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
         panel.addHierarchyListener(e -> {
@@ -111,33 +122,78 @@ public class HubitatSettingsComponent {
     }
 
     /**
-     * @return trimmed IP the user entered, or null if cancelled
+     * add (index -1) or edit a hub
      */
-    private String askForIp(String initialValue) {
-        String ip = Messages.showInputDialog(panel, "Hub IP address:", "Hubitat Hub", null, initialValue, new InputValidator() {
-            @Override
-            public boolean checkInput(String inputString) {
-                return TextUtils.isValidIp(inputString != null ? inputString.trim() : null);
+    private void editHub(int index) {
+        HubConfig old = index >= 0 ? hubModel.getElementAt(index) : null;
+        String savedPassword = old != null ? savedPassword(old.address) : null;
+        HubEditDialog dialog = new HubEditDialog(panel, old, savedPassword);
+        if (!dialog.showAndGet()) return;
+        HubConfig hub = dialog.getHub();
+        String password = dialog.getNewPassword();
+        // renamed: the password is stored by address
+        if (old != null && !old.address.equalsIgnoreCase(hub.address)) {
+            if (password == null) password = savedPassword;
+            passwordChanges.put(old.address, "");
+        }
+        if (password != null) passwordChanges.put(hub.address, password);
+        // the same address twice would be ambiguous: replace it
+        for (int i = 0; i < hubModel.getSize(); i++) {
+            if (i != index && hubModel.getElementAt(i).address.equalsIgnoreCase(hub.address)) {
+                hubModel.remove(i);
+                if (index > i) index--;
+                break;
             }
+        }
+        if (index >= 0) hubModel.setElementAt(hub, index);
+        else hubModel.add(hub);
+    }
 
-            @Override
-            public boolean canClose(String inputString) {
-                return checkInput(inputString);
-            }
-        });
-        return ip != null ? ip.trim() : null;
+    /** password typed in this page but not applied yet, else the saved one */
+    private String savedPassword(String address) {
+        if (passwordChanges.containsKey(address)) {
+            String changed = passwordChanges.get(address);
+            return TextUtils.isEmpty(changed) ? null : changed;
+        }
+        return HubCredentials.getPassword(address);
     }
 
     public JPanel getPanel() {
         return panel;
     }
 
-    public List<String> getHubs() {
+    public List<HubConfig> getHubs() {
         return new ArrayList<>(hubModel.getItems());
     }
 
-    public void setHubs(List<String> hubs) {
+    public void setHubs(List<HubConfig> hubs) {
         hubModel.replaceAll(hubs);
+        passwordChanges.clear();
+    }
+
+    public boolean hasPasswordChanges() {
+        return !passwordChanges.isEmpty();
+    }
+
+    /** save the passwords changed in this page to the password safe */
+    public void applyPasswords(List<HubConfig> hubs) {
+        for (Map.Entry<String, String> entry : passwordChanges.entrySet()) {
+            String address = entry.getKey();
+            String username = "";
+            for (HubConfig hub : hubs) {
+                if (hub.address.equalsIgnoreCase(address)) username = hub.username;
+            }
+            HubCredentials.setPassword(address, username, entry.getValue());
+        }
+        passwordChanges.clear();
+    }
+
+    public boolean isHubDocs() {
+        return hubDocsBox.isSelected();
+    }
+
+    public void setHubDocs(boolean enabled) {
+        hubDocsBox.setSelected(enabled);
     }
 
     public boolean isCodeCompletion() {
