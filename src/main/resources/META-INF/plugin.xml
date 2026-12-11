@@ -11,15 +11,18 @@
     file to your hub over your local network:
     </p>
     <ul>
-        <li>Updates an existing app or driver, looking up its ID on the hub by name and namespace</li>
-        <li>Installs a new app or driver if it doesn't exist on the hub yet</li>
+        <li>Updates an existing app, driver or library, looking up its ID on the hub by name and namespace</li>
+        <li>Installs a new app, driver or library if it doesn't exist on the hub yet</li>
         <li>Detects whether the file is an app or a driver, and remembers your hubs and choice per file</li>
+        <li>Works with hubs that use Hub Login Security or HTTPS</li>
         <li>Quick Install action for a keyboard shortcut: uploads in the background and shows the result as
             a notification, no dialog</li>
         <li>Code completion, navigation and quick docs for the Hubitat API in apps and drivers: built-ins like
             <code>log</code>, <code>sendEvent</code> and <code>subscribe</code>, input names as variables, and
-            auto-import for classes like <code>hubitat.device.HubAction</code> (needs the Groovy plugin; can be
-            turned off in <i>Settings → Tools → Hubitat</i>)</li>
+            auto-import for classes like <code>hubitat.device.HubAction</code>, named arguments for
+            <code>input</code>, <code>sendEvent</code> and friends, and no "unused" warnings on methods the hub calls
+            (needs the Groovy plugin; can be turned off in <i>Settings → Tools → Hubitat</i>)</li>
+        <li>Quick docs from your hub's own API documentation (hub platform 2.5.2 or newer)</li>
         <li>No changes to your code required. Optionally add <code>// hub:</code>, <code>// type:</code> and
             <code>// id:</code> comments to skip the prompts</li>
     </ul>
