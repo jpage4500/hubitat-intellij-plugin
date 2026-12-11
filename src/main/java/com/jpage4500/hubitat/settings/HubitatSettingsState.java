@@ -32,6 +32,8 @@ public class HubitatSettingsState implements PersistentStateComponent<HubitatSet
     public Map<String, Boolean> pathToAppMap;
     /** code completion for Hubitat files (Settings → Tools → Hubitat); off for people using their own GDSL/stubs */
     public boolean codeCompletion = true;
+    /** Quick Documentation from the hub's own API docs (hub platform 2.5.2+), on top of the bundled stubs */
+    public boolean hubDocs = true;
 
     /** changes whenever codeCompletion does: cached per-file completion results depend on it */
     public static final SimpleModificationTracker CODE_COMPLETION_TRACKER = new SimpleModificationTracker();

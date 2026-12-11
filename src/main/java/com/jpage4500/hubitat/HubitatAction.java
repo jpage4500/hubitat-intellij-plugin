@@ -12,6 +12,7 @@ import com.intellij.openapi.progress.Task;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.ui.Messages;
 import com.intellij.openapi.vfs.VirtualFile;
+import com.jpage4500.hubitat.docs.HubDocsService;
 import com.jpage4500.hubitat.models.InstallRequest;
 import com.jpage4500.hubitat.models.InstallResult;
 import com.jpage4500.hubitat.models.UserDeviceType;
@@ -355,6 +356,8 @@ public class HubitatAction extends AnAction {
 
         progress.addResult("✅ Success!");
         progress.done();
+        // the hub is reachable: a good time to fetch its API docs (no-op if done recently)
+        HubDocsService.getInstance().refresh(false);
         return true;
     }
 

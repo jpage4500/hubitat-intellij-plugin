@@ -1,0 +1,7 @@
+{
+  "id": "baseExecutor",
+  "descriptionHtml": "<p>Methods every app and driver has.</p>",
+  "methods": [
+    {"id": "baseExecutor.runIn", "signature": "void runIn(Long delayInSeconds, String handlerMethod, Map options = null)", "descriptionHtml": "<p>Runs <code>handlerMethod</code> after the delay. See <a href=\"#baseExecutor.schedule\">schedule</a>.</p>"}
+  ]
+}

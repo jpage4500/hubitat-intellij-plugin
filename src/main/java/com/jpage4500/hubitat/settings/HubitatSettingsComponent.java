@@ -40,6 +40,7 @@ public class HubitatSettingsComponent {
     private final CollectionListModel<HubConfig> hubModel = new CollectionListModel<>();
     private final ActionLink shortcutLink;
     private final JBCheckBox codeCompletionBox;
+    private final JBCheckBox hubDocsBox;
     /**
      * password changes made in this page, saved by apply(): address -> new password ("" = remove)
      * NOTE: passwords live in the IDE's password safe, not in the settings file
@@ -75,7 +76,11 @@ public class HubitatSettingsComponent {
         codeCompletionBox.setEnabled(groovyAvailable);
         WrappingText completionText = new WrappingText(
                 "Autocomplete Hubitat methods, inputs and classes in apps and drivers.");
-
+        hubDocsBox = new JBCheckBox("Show the hub's own API documentation in Quick Documentation");
+        hubDocsBox.setEnabled(groovyAvailable);
+        WrappingText hubDocsText = new WrappingText(
+                "Downloads the API docs from the default hub (the one used last) and keeps a copy for when it's " +
+                        "offline. Needs hub platform 2.5.2 or newer; otherwise the built-in descriptions are shown.");
         // the shortcut may have changed in Keymap since this page was built; refresh whenever it's shown
         panel = FormBuilder.createFormBuilder()
                 .addLabeledComponent(new JBLabel("Hubs:"), hubPanel, true)
@@ -85,6 +90,8 @@ public class HubitatSettingsComponent {
                 .addComponent(new TitledSeparator("Code Completion"), JBUI.scale(16))
                 .addComponent(codeCompletionBox)
                 .addComponent(completionText, JBUI.scale(4))
+                .addComponent(hubDocsBox, JBUI.scale(8))
+                .addComponent(hubDocsText, JBUI.scale(4))
                 .addComponentFillVertically(new JPanel(), 0)
                 .getPanel();
         panel.addHierarchyListener(e -> {
@@ -179,6 +186,14 @@ public class HubitatSettingsComponent {
             HubCredentials.setPassword(address, username, entry.getValue());
         }
         passwordChanges.clear();
+    }
+
+    public boolean isHubDocs() {
+        return hubDocsBox.isSelected();
+    }
+
+    public void setHubDocs(boolean enabled) {
+        hubDocsBox.setSelected(enabled);
     }
 
     public boolean isCodeCompletion() {

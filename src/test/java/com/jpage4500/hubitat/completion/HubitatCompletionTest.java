@@ -181,6 +181,56 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
         }
     }
 
+    /** options maps: input name: "x", <caret> offers title, defaultValue.. */
+    public void testNamedArguments() {
+        myFixture.configureByText("driver.groovy", DRIVER.formatted("sendEvent(name: \"switch\", <caret>)"));
+        myFixture.completeBasic();
+        List<String> strings = myFixture.getLookupElementStrings();
+        assertNotNull(strings);
+        assertContainsElements(strings, "value", "descriptionText", "isStateChange");
+
+        myFixture.configureByText("driver2.groovy", DRIVER.replace("input name: \"debugLog\", type: \"bool\",",
+                "input name: \"debugLog\", type: \"bool\", <caret>").formatted(""));
+        myFixture.completeBasic();
+        strings = myFixture.getLookupElementStrings();
+        assertNotNull(strings);
+        assertContainsElements(strings, "defaultValue", "required");
+    }
+
+    /** methods the hub calls by name aren't reported as unused; others still are */
+    public void testCallbacksNotUnused() {
+        myFixture.enableInspections(new org.jetbrains.plugins.groovy.codeInspection.GroovyUnusedDeclarationInspection());
+        myFixture.configureByText("driver.groovy", DRIVER.formatted("runIn(1800, \"logsOff\")") + """
+                def off() {}
+                def parse(String description) {}
+                def updated() {}
+                def logsOff() {}
+                def launchApp(String app) {}
+                def neverCalled() {}
+                """);
+        List<String> unused = new java.util.ArrayList<>();
+        for (com.intellij.codeInsight.daemon.impl.HighlightInfo info : myFixture.doHighlighting()) {
+            String text = info.getText();
+            if (info.getDescription() != null && info.getDescription().toLowerCase().contains("unused")) unused.add(text);
+        }
+        assertContainsElements(unused, "neverCalled");
+        assertDoesntContain(unused, "on", "off", "parse", "updated", "logsOff", "launchApp");
+    }
+
+    /** a library has no definition(..): it gets both APIs */
+    public void testLibraryFile() {
+        String library = """
+                library(name: "Utils", namespace: "test", author: "me", description: "x")
+
+                def helper() {
+                    %s
+                }
+                """;
+        assertResolvesTo(library, "lo<caret>g.debug \"x\"", "CommonApi");
+        assertResolvesTo(library, "send<caret>Event(name: \"x\", value: 1)", "DriverApi");
+        assertResolvesTo(library, "subscr<caret>ibe(location, \"mode\", \"h\")", "AppApi");
+    }
+
     /** a plain Groovy file (no definition(..)) gets nothing */
     public void testOtherGroovyFilesUntouched() {
         String script = """

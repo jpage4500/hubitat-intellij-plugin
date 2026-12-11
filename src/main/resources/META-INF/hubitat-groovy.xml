@@ -5,8 +5,19 @@
         <java.elementFinder implementation="com.jpage4500.hubitat.completion.HubitatStubsElementFinder"/>
         <java.shortNamesCache implementation="com.jpage4500.hubitat.completion.HubitatStubsShortNamesCache"/>
         <resolveScopeEnlarger implementation="com.jpage4500.hubitat.completion.HubitatResolveScopeEnlarger"/>
+        <!-- methods the hub calls by name (installed, parse, capability commands, runIn(60, "handler")) aren't unused -->
+        <implicitUsageProvider implementation="com.jpage4500.hubitat.completion.HubitatImplicitUsageProvider"/>
+        <!-- the hub's own API docs for the stubs (Java elements), ahead of their Javadoc; null falls through to it -->
+        <lang.documentationProvider language="JAVA" order="first"
+                                    implementationClass="com.jpage4500.hubitat.docs.HubDocsDocumentationProvider"/>
     </extensions>
     <extensions defaultExtensionNs="org.intellij.groovy">
         <membersContributor implementation="com.jpage4500.hubitat.completion.HubitatMembersContributor"/>
+        <namedArgumentProvider implementation="com.jpage4500.hubitat.completion.HubitatNamedArgumentProvider"/>
     </extensions>
+    <projectListeners>
+        <!-- opening a Groovy file downloads the hub's API docs in the background -->
+        <listener class="com.jpage4500.hubitat.docs.HubDocsPreloader"
+                  topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
+    </projectListeners>
 </idea-plugin>

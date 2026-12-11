@@ -1,6 +1,7 @@
 package com.jpage4500.hubitat.settings;
 
 import com.intellij.openapi.options.Configurable;
+import com.jpage4500.hubitat.docs.HubDocsService;
 import org.jetbrains.annotations.Nls;
 import org.jetbrains.annotations.Nullable;
 
@@ -31,12 +32,15 @@ public class HubitatConfigurable implements Configurable {
         HubitatSettingsState state = HubitatSettingsState.getInstance();
         return !Objects.equals(component.getHubs(), state.hubConfigList())
                 || component.hasPasswordChanges()
-                || component.isCodeCompletion() != state.codeCompletion;
+                || component.isCodeCompletion() != state.codeCompletion
+                || component.isHubDocs() != state.hubDocs;
     }
 
     @Override
     public void apply() {
         HubitatSettingsState state = HubitatSettingsState.getInstance();
+        HubConfig oldDefault = state.defaultHub();
+        boolean oldHubDocs = state.hubDocs;
         List<HubConfig> hubs = component.getHubs();
         state.hubConfigs = hubs;
         component.applyPasswords(hubs);
@@ -46,6 +50,11 @@ public class HubitatConfigurable implements Configurable {
             state.hubIp = hubs.isEmpty() ? "" : hubs.get(0).address;
         }
         state.changeCodeCompletion(component.isCodeCompletion());
+        state.hubDocs = component.isHubDocs();
+        // docs come from the default hub: (re)download if they were turned on or how to reach it changed
+        if (state.hubDocs && (!oldHubDocs || !Objects.equals(oldDefault, state.defaultHub()))) {
+            HubDocsService.getInstance().refresh(true);
+        }
     }
 
     @Override
@@ -53,6 +62,7 @@ public class HubitatConfigurable implements Configurable {
         HubitatSettingsState state = HubitatSettingsState.getInstance();
         component.setHubs(state.hubConfigList());
         component.setCodeCompletion(state.codeCompletion);
+        component.setHubDocs(state.hubDocs);
     }
 
     @Override
