@@ -124,7 +124,8 @@ instead of the short built-in descriptions: every overload with its full descrip
 documentation page. The docs come from your default hub (the one used last), download in the background, and are
 kept so they still work while the hub is offline. Turn this off in **Settings → Tools → Hubitat**.
 
-Other Groovy files are left alone, and nothing is added to your project. It needs the Groovy plugin (bundled with
+Other Groovy files are left alone, and nothing is added to your project. The API definitions are only loaded once you
+open a Hubitat app or driver, so other projects aren't slowed down. It needs the Groovy plugin (bundled with
 IntelliJ IDEA); install and upload work without it. If you use your own GDSL or stubs, turn it off in
 **Settings → Tools → Hubitat → Enable code completion**.
 

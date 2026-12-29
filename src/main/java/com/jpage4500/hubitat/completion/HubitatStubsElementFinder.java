@@ -33,7 +33,8 @@ public class HubitatStubsElementFinder extends PsiElementFinder {
 
     @Override
     public @Nullable PsiClass findClass(@NotNull String qualifiedName, @NotNull GlobalSearchScope scope) {
-        VirtualFile root = HubitatStubs.getRoot();
+        if (!HubitatStubs.mayContain(qualifiedName)) return null;
+        VirtualFile root = HubitatStubs.getRoot(project);
         if (root == null) return null;
         // top-level classes only; the stubs have no nested classes
         VirtualFile file = root.findFileByRelativePath(qualifiedName.replace('.', '/') + ".java");
@@ -55,13 +56,13 @@ public class HubitatStubsElementFinder extends PsiElementFinder {
     /** so the "hubitat.device" part of an import resolves too */
     @Override
     public @Nullable PsiPackage findPackage(@NotNull String qualifiedName) {
-        VirtualFile dir = packageDir(qualifiedName);
+        VirtualFile dir = packageDir(project, qualifiedName);
         return dir != null ? new StubPackage(PsiManager.getInstance(project), qualifiedName) : null;
     }
 
     @Override
     public PsiClass @NotNull [] getClasses(@NotNull PsiPackage psiPackage, @NotNull GlobalSearchScope scope) {
-        VirtualFile dir = packageDir(psiPackage.getQualifiedName());
+        VirtualFile dir = packageDir(project, psiPackage.getQualifiedName());
         if (dir == null) return PsiClass.EMPTY_ARRAY;
         List<PsiClass> result = new ArrayList<>();
         for (VirtualFile child : dir.getChildren()) {
@@ -77,7 +78,7 @@ public class HubitatStubsElementFinder extends PsiElementFinder {
     @Override
     public PsiPackage @NotNull [] getSubPackages(@NotNull PsiPackage psiPackage, @NotNull GlobalSearchScope scope) {
         String name = psiPackage.getQualifiedName();
-        VirtualFile dir = packageDir(name);
+        VirtualFile dir = packageDir(project, name);
         if (dir == null) return PsiPackage.EMPTY_ARRAY;
         List<PsiPackage> result = new ArrayList<>();
         for (VirtualFile child : dir.getChildren()) {
@@ -99,13 +100,14 @@ public class HubitatStubsElementFinder extends PsiElementFinder {
 
         @Override
         public boolean isValid() {
-            return !getProject().isDisposed() && packageDir(getQualifiedName()) != null;
+            return !getProject().isDisposed() && packageDir(getProject(), getQualifiedName()) != null;
         }
     }
 
-    private static VirtualFile packageDir(String qualifiedName) {
-        VirtualFile root = HubitatStubs.getRoot();
-        if (root == null || qualifiedName.isEmpty()) return null;
+    private static VirtualFile packageDir(Project project, String qualifiedName) {
+        if (qualifiedName.isEmpty() || !HubitatStubs.mayContain(qualifiedName)) return null;
+        VirtualFile root = HubitatStubs.getRoot(project);
+        if (root == null) return null;
         VirtualFile dir = root.findFileByRelativePath(qualifiedName.replace('.', '/'));
         return dir != null && dir.isDirectory() ? dir : null;
     }

@@ -31,8 +31,7 @@ public class HubitatStubsShortNamesCache extends PsiShortNamesCache {
     public PsiClass @NotNull [] getClassesByName(@NotNull String name, @NotNull GlobalSearchScope scope) {
         List<PsiClass> result = new ArrayList<>();
         JavaPsiFacade facade = JavaPsiFacade.getInstance(project);
-        for (String qualifiedName : HubitatStubs.importableClasses()) {
-            if (!qualifiedName.equals(name) && !qualifiedName.endsWith("." + name)) continue;
+        for (String qualifiedName : HubitatStubs.importableClasses(project).getOrDefault(name, List.of())) {
             // through HubitatStubsElementFinder, which checks the scope
             PsiClass psiClass = facade.findClass(qualifiedName, scope);
             if (psiClass != null) result.add(psiClass);
@@ -42,10 +41,7 @@ public class HubitatStubsShortNamesCache extends PsiShortNamesCache {
 
     @Override
     public String @NotNull [] getAllClassNames() {
-        return HubitatStubs.importableClasses().stream()
-                .map(qualifiedName -> qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1))
-                .distinct()
-                .toArray(String[]::new);
+        return HubitatStubs.importableClasses(project).keySet().toArray(ArrayUtil.EMPTY_STRING_ARRAY);
     }
 
     // classes only: methods and fields are reached through their class

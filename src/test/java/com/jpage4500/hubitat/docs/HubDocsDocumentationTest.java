@@ -6,6 +6,7 @@ import com.intellij.psi.PsiElement;
 import com.intellij.testFramework.LightProjectDescriptor;
 import com.intellij.testFramework.fixtures.BasePlatformTestCase;
 import com.intellij.testFramework.fixtures.DefaultLightProjectDescriptor;
+import com.jpage4500.hubitat.completion.HubitatStubsLoaderTest;
 import com.jpage4500.hubitat.settings.HubConfig;
 import com.jpage4500.hubitat.settings.HubitatSettingsState;
 
@@ -41,6 +42,7 @@ public class HubDocsDocumentationTest extends BasePlatformTestCase {
     @Override
     protected void setUp() throws Exception {
         super.setUp();
+        HubitatStubsLoaderTest.loadStubs(getProject());
         HubitatSettingsState state = HubitatSettingsState.getInstance();
         oldHubIp = state.hubIp;
         oldHubDocs = state.hubDocs;

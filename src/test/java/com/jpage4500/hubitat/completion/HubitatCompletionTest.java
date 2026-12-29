@@ -4,7 +4,6 @@ import com.intellij.codeInsight.completion.CompletionType;
 import com.intellij.codeInsight.lookup.Lookup;
 import com.intellij.codeInsight.lookup.LookupElement;
 import com.intellij.openapi.projectRoots.JavaSdk;
-import com.intellij.openapi.vfs.VfsUtil;
 import com.intellij.psi.PsiClass;
 import com.intellij.psi.PsiDocCommentOwner;
 import com.intellij.psi.PsiElement;
@@ -68,8 +67,7 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
     @Override
     protected void setUp() throws Exception {
         super.setUp();
-        // the test sandbox's VFS cache outlives a build: without a refresh, stubs added since the last run are missing
-        VfsUtil.markDirtyAndRefresh(false, true, true, HubitatStubs.getBundledRoot());
+        HubitatStubsLoaderTest.loadStubs(getProject());
     }
 
     @Override
@@ -179,7 +177,7 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
             assertNull(myFixture.getFile().findReferenceAt(debugLog).resolve());
             int hubAction = myFixture.getFile().getText().indexOf("HubAction");
             assertNull(myFixture.getFile().findReferenceAt(hubAction).resolve());
-            assertEmpty(HubitatStubs.importableClasses());
+            assertTrue(HubitatStubs.importableClasses(getProject()).isEmpty());
 
             state.changeCodeCompletion(true);
             assertNotNull(resolveAtCaret());
@@ -248,10 +246,11 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
 
     /** the zwave.xxxV1 factory classes aren't Hubitat classes: never offered for import */
     public void testZwaveFactoriesNotImportable() {
-        for (String name : HubitatStubs.importableClasses()) {
+        List<String> classes = HubitatStubs.importableClasses(getProject()).values().stream().flatMap(List::stream).toList();
+        for (String name : classes) {
             assertFalse(name, name.startsWith(HubitatStubs.ZWAVE_FACTORY_PACKAGE));
         }
-        assertContainsElements(HubitatStubs.importableClasses(), "hubitat.zwave.commands.batteryv1.BatteryReport",
+        assertContainsElements(classes, "hubitat.zwave.commands.batteryv1.BatteryReport",
                 "hubitat.zigbee.Zigbee", "hubitat.helper.HexUtils");
     }
 
