@@ -16,7 +16,7 @@
         <namedArgumentProvider implementation="com.jpage4500.hubitat.completion.HubitatNamedArgumentProvider"/>
     </extensions>
     <projectListeners>
-        <!-- opening a Groovy file downloads the hub's API docs in the background -->
+        <!-- opening a Hubitat app or driver loads the stubs, and downloads the hub's API docs, in the background -->
         <listener class="com.jpage4500.hubitat.docs.HubDocsPreloader"
                   topic="com.intellij.openapi.fileEditor.FileEditorManagerListener"/>
     </projectListeners>

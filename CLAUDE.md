@@ -73,7 +73,7 @@ blocks, not in `plugin.xml`.
 
 ## Architecture
 
-No tool window; the only services are the persisted settings and `HubDocsService`. `plugin.xml` registers:
+No tool window; the only services are the persisted settings, `HubDocsService` and `HubitatStubsLoader`. `plugin.xml` registers:
 - Code completion, in `hubitat-groovy.xml`: loaded only when the Groovy plugin is (`<depends optional="true">`), so
   install still works in IDEs without it. See *Code completion* below.
 - `HubitatAction` ("Install to Hubitat", added to `MainToolbarRight`) — always opens the dialog.
@@ -98,6 +98,8 @@ No tool window; the only services are the persisted settings and `HubDocsService
      looked up the wrong driver and installed a duplicate.
    - `hub`/`type`/`id` are read **only from comment lines** (`//`, `*`, `/*`), preferring the
      `// hubitat start … // hubitat end` block when present, so code like `[id: 5]` can't be mistaken for a hub id.
+     Without that block the key must come first in the comment: `// reported by the hub: [bytes, at]` is a sentence,
+     and once became the hub address.
    - `parseValue(scope, key)` does the actual match via a cached regex, `(?<![A-Za-z0-9_])key\s*:` plus a quoted or
      bare value. The lookbehind is what stops `name` matching `fileName:`; single and double quotes both work.
 2. **Classify app vs. driver** — `detectType()` (`CodeType` APP/DRIVER), first hit wins, logic in `AppTypeDetector` (pure text, no IntelliJ
@@ -150,17 +152,33 @@ through to `installApp()` rather than erroring, which is what makes "just hit In
 ### Code completion
 
 Hubitat's API (`log`, `sendEvent()`, `input()`, `hubitat.device.HubAction`…) comes from stubs: `.java` files in
-`src/stubs/java`, compiled by the `stubs` source set only to catch mistakes, and copied as **source** into the plugin
-jar under `/hubitat-stubs` (outside any package path, so the plugin's class loader never sees them). Nothing is
+`src/stubs/java`, compiled by the `stubs` source set only to catch mistakes, and shipped as **source** in one
+resource, `/hubitat-stubs.bin` (Gradle's `stubsBundle`: with a jar entry per file, the Z-Wave stubs added over 200 KB
+to the download instead of about 60). `HubitatStubs.load()` unpacks it to
+`<system dir>/hubitat-stubs/stubs-<content hash>.zip`, once per version of the stubs, and opens that. Nothing is
 written to the user's project, and nothing runs: no GDSL. The `com.jpage4500.hubitat.stubs` classes (`CommonApi`,
 `DriverApi`, `AppApi`) aren't real Hubitat classes; their fields and methods are what a script can use without an
 import. Fields become properties (`log.debug`); closures are typed `Object` so the stubs don't need Groovy.
 
+The Z-Wave stubs are generated, don't hand-edit them: `scripts/zwave-stubs.py <dir>` reads Groovy stubs scraped from
+Hubitat's docs (a `<package>/Commands.groovy` per command class version, from jtp10181) and rewrites
+`hubitat/zwave/commands/**` (one class per file: the element finder looks classes up by path), `hubitat/zwave/Zwave.java`
+and `com/jpage4500/hubitat/stubs/zwave/*` — what `zwave.batteryV1` returns, a factory method per command. Those
+factories aren't Hubitat classes, so like the API classes they're never offered for import; their methods' named
+arguments are the command's fields (`HubitatNamedArgumentProvider`). `hubitat/zwave/Command.java` is hand-written.
+
+**Other projects must not pay for this.** The stubs are off in a project until a Hubitat file is opened in it:
+`HubitatStubsLoader` (project service) then loads them on a pooled thread and fires the library event. Until then
+`HubitatStubs.getRoot(project)` is null: no library to index, nothing in completion. `activate()` is called by
+`HubDocsPreloader` (file opened) and `HubitatResolveScopeEnlarger` (an open file became a Hubitat one). IntelliJ asks
+the class finder about classes of every library, so it checks `HubitatStubs.mayContain()` first: stubs in a new
+top-level package must be added to `HubitatStubs.PACKAGES`.
+
 It can be turned off (*Settings → Tools → Hubitat → Enable code completion*, `HubitatSettingsState.codeCompletion`)
 for people with their own GDSL/stubs. Everything is gated in two places: `HubitatFileKind.of()` returns NONE and
-`HubitatStubs.getRoot()` returns null (`getBundledRoot()` ignores the setting). `CodeCompletionRefresh` applies a
-change to open projects without a restart (library roots event, `dropPsiCaches`, re-highlight); per-file caches
-depend on `CODE_COMPLETION_TRACKER`. The settings classes only use platform APIs, so they load without Groovy.
+`HubitatStubs.getRoot(project)` returns null (`getLoadedRoot()` ignores the setting). `CodeCompletionRefresh` applies
+a change to open projects without a restart (`HubitatStubsLoader.settingChanged()`: library roots event,
+`dropPsiCaches`, re-highlight); per-file caches depend on `CODE_COMPLETION_TRACKER`. The settings classes only use platform APIs, so they load without Groovy.
 
 All in `completion/`:
 - `HubitatFileKind` — per-file (cached) NONE / DRIVER / APP / UNKNOWN, using `parseDefinition()` and the same
@@ -196,7 +214,7 @@ Quick Documentation from the hub's own docs, on top of the stubs (*Settings → 
   (`log` → `getLog`). The format was taken from Hubitat's official plugin, not from a real hub: check it against a
   2.5.2+ hub before trusting a change.
 - `HubDocsService` (light app service) — the default hub's docs, downloaded on a pooled thread (`refresh()`: after a
-  successful install, when a Groovy file is opened via `HubDocsPreloader`, when the settings change; at most once an
+  successful install, when a Hubitat file is opened via `HubDocsPreloader`, when the settings change; at most once an
   hour per hub unless forced) and cached under `<system dir>/hubitat-docs/<hub>/`. `current()` never touches the
   network.
 - `HubDocsDocumentationProvider` — `lang.documentationProvider` for JAVA, `order="first"` so it runs before the Java

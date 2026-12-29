@@ -1,5 +1,6 @@
 package com.jpage4500.hubitat.completion;
 
+import com.intellij.openapi.fileEditor.FileEditorManager;
 import com.intellij.openapi.project.Project;
 import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.psi.PsiFile;
@@ -18,6 +19,10 @@ public class HubitatResolveScopeEnlarger extends ResolveScopeEnlarger {
         if (!"groovy".equalsIgnoreCase(file.getExtension())) return null;
         PsiFile psiFile = PsiManager.getInstance(project).findFile(file);
         if (psiFile == null || HubitatFileKind.of(psiFile) == HubitatFileKind.NONE) return null;
-        return HubitatStubs.scope();
+        // normally done when the file was opened (HubDocsPreloader); not when it only became a Hubitat file since
+        if (HubitatStubs.getRoot(project) == null && FileEditorManager.getInstance(project).isFileOpen(file)) {
+            HubitatStubsLoader.getInstance(project).activate();
+        }
+        return HubitatStubs.scope(project);
     }
 }

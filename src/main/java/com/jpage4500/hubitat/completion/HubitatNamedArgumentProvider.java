@@ -1,8 +1,11 @@
 package com.jpage4500.hubitat.completion;
 
 import com.intellij.psi.PsiClass;
+import com.intellij.psi.PsiClassType;
 import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiField;
 import com.intellij.psi.PsiMethod;
+import com.intellij.psi.PsiModifier;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.jetbrains.plugins.groovy.extensions.GroovyNamedArgumentProvider;
@@ -10,6 +13,7 @@ import org.jetbrains.plugins.groovy.extensions.NamedArgumentDescriptor;
 import org.jetbrains.plugins.groovy.lang.psi.api.GroovyResolveResult;
 import org.jetbrains.plugins.groovy.lang.psi.api.statements.expressions.GrCall;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +21,8 @@ import java.util.Map;
 /**
  * Completes the named arguments of Hubitat calls that take an options map:
  * {@code input name: "x", type: "bool", <caret>} offers title, defaultValue, required..
+ * <p>
+ * Also Z-Wave commands: {@code zwave.basicV1.basicSet(<caret>)} offers the command's fields (value)
  */
 public class HubitatNamedArgumentProvider extends GroovyNamedArgumentProvider {
     /**
@@ -74,10 +80,26 @@ public class HubitatNamedArgumentProvider extends GroovyNamedArgumentProvider {
         PsiClass owner = method.getContainingClass();
         if (owner == null) return null;
         String qualifiedName = owner.getQualifiedName();
+        if (qualifiedName != null && qualifiedName.startsWith(HubitatStubs.ZWAVE_FACTORY_PACKAGE + ".")) {
+            return zwaveKeys(method);
+        }
         if (!HubitatStubs.COMMON_API.equals(qualifiedName) && !HubitatStubs.DRIVER_API.equals(qualifiedName)
                 && !HubitatStubs.APP_API.equals(qualifiedName)) {
             return null;
         }
         return ARGUMENTS.get(owner.getName() + "." + method.getName());
+    }
+
+    /** zwave.basicV1.basicSet(value: 0xFF): the fields of the command it makes */
+    private static List<String> zwaveKeys(PsiMethod method) {
+        if (!(method.getReturnType() instanceof PsiClassType type)) return null;
+        PsiClass command = type.resolve();
+        if (command == null) return null;
+        List<String> keys = new ArrayList<>();
+        // own fields only: commandClassId and commandId (from Command) aren't set this way
+        for (PsiField field : command.getFields()) {
+            if (!field.hasModifierProperty(PsiModifier.STATIC)) keys.add(field.getName());
+        }
+        return keys;
     }
 }

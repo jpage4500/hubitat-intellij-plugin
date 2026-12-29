@@ -14,12 +14,12 @@ import java.util.Objects;
 
 /**
  * Makes IntelliJ index the bundled stubs without adding a library to the user's project. Shows up under
- * "External Libraries" as "Hubitat API (stubs)".
+ * "External Libraries" as "Hubitat API (stubs)". Only in projects where a Hubitat file was opened (HubitatStubsLoader).
  */
 public class HubitatStubsLibraryProvider extends AdditionalLibraryRootsProvider {
     @Override
     public @NotNull Collection<SyntheticLibrary> getAdditionalProjectLibraries(@NotNull Project project) {
-        VirtualFile root = HubitatStubs.getRoot();
+        VirtualFile root = HubitatStubs.getRoot(project);
         if (root == null) return List.of();
         return List.of(new StubsLibrary(root));
     }

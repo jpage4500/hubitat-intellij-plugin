@@ -105,6 +105,11 @@ In a Hubitat app or driver (any Groovy file with a `definition(...)` block), the
 - Input names work as variables: after `input name: "debugLog", type: "bool"`, `debugLog` resolves, and Cmd/Ctrl+click
   goes to the input. `capability.*` inputs are typed as devices (a list with `multiple: true`)
 - Hubitat classes like `hubitat.device.HubAction` resolve; typing `HubAct` offers the class and adds the import
+- Z-Wave: `zwave.` offers the command classes and `zwave.batteryV1.` their commands; a command's fields are its named
+  arguments (`zwave.basicV1.basicSet(value: 0xFF)`), and the command classes in `zwaveEvent()` resolve with their
+  fields (`def zwaveEvent(hubitat.zwave.commands.batteryv1.BatteryReport cmd)` → `cmd.batteryLevel`)
+- Zigbee (`zigbee.readAttribute`, `zigbee.parseDescriptionAsMap`…), `interfaces` (`webSocket`, `mqtt`, `rawSocket`,
+  `eventStream`), `HubMultiAction`, `HexUtils` and `ColorUtils`
 - Quick docs (Ctrl+Q / F1) and Cmd/Ctrl+click on a built-in show a short description
 - Options maps complete their keys: `input name: "x", type: "bool", ` offers `title`, `defaultValue`, `required`…;
   same for `sendEvent`, `httpGet`, `page`, `href` and both kinds of `definition`
@@ -119,9 +124,11 @@ instead of the short built-in descriptions: every overload with its full descrip
 documentation page. The docs come from your default hub (the one used last), download in the background, and are
 kept so they still work while the hub is offline. Turn this off in **Settings → Tools → Hubitat**.
 
-Other Groovy files are left alone, and nothing is added to your project. It needs the Groovy plugin (bundled with
+Other Groovy files are left alone, and nothing is added to your project. The API definitions are only loaded once you
+open a Hubitat app or driver, so other projects aren't slowed down. It needs the Groovy plugin (bundled with
 IntelliJ IDEA); install and upload work without it. If you use your own GDSL or stubs, turn it off in
 **Settings → Tools → Hubitat → Enable code completion**.
 
-The API definitions are plain Java stubs in [`src/stubs/java`](src/stubs/java). They don't cover everything yet
-(Z-Wave and Zigbee classes in particular): pull requests that add or fix them are welcome.
+The API definitions are plain Java stubs in [`src/stubs/java`](src/stubs/java). They don't cover everything yet:
+pull requests that add or fix them are welcome. The Z-Wave command classes are generated from Hubitat's docs by
+[`scripts/zwave-stubs.py`](scripts/zwave-stubs.py); thanks to jtp10181 for the Z-Wave stubs they come from.

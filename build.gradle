@@ -15,7 +15,7 @@ repositories {
 
 sourceSets {
     // Hubitat API stubs for code completion (see HubitatStubs). Compiled only to catch mistakes in them; the
-    // plugin ships the .java source, copied into the jar by processResources
+    // plugin ships the .java source, as one resource made by stubsBundle
     stubs
 }
 
@@ -45,13 +45,35 @@ intellij {
     plugins = ['com.intellij.java', 'org.intellij.groovy']
 }
 
+// all stubs in one resource instead of over a thousand tiny entries in the plugin jar, which cost far more than their
+// content. Not a zip either, for the same reason: just path, length and bytes of each file (HubitatStubs.unpack()
+// reads it), which the jar compresses as a whole
+def stubsBundle = tasks.register('stubsBundle') {
+    dependsOn compileStubsJava
+    def sources = sourceSets.stubs.java
+    def bundle = layout.buildDirectory.file('stubs/hubitat-stubs.bin')
+    inputs.files(sources).withPathSensitivity(PathSensitivity.RELATIVE)
+    outputs.file(bundle)
+    doLast {
+        def files = [:] as TreeMap // sorted: same stubs, same bytes
+        sources.asFileTree.visit { if (!it.directory) files[it.path] = it.file.bytes }
+        bundle.get().asFile.withDataOutputStream { out ->
+            out.writeInt(files.size())
+            files.each { path, bytes ->
+                out.writeUTF(path)
+                out.writeInt(bytes.length)
+                out.write(bytes)
+            }
+        }
+    }
+}
+
 tasks {
     test {
         useJUnitPlatform()
     }
     processResources {
-        from(sourceSets.stubs.java) { into 'hubitat-stubs' }
-        dependsOn compileStubsJava
+        from(stubsBundle)
     }
     buildSearchableOptions {
         enabled = false

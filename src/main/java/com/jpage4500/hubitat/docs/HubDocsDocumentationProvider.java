@@ -52,7 +52,7 @@ public class HubDocsDocumentationProvider extends AbstractDocumentationProvider 
     private static boolean isStub(PsiClass owner) {
         PsiFile file = owner.getContainingFile();
         VirtualFile vFile = file != null ? file.getVirtualFile() : null;
-        VirtualFile root = HubitatStubs.getRoot();
+        VirtualFile root = HubitatStubs.getRoot(owner.getProject());
         return vFile != null && root != null && VfsUtilCore.isAncestor(root, vFile, false);
     }
 

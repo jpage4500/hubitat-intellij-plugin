@@ -19,7 +19,8 @@
             a notification, no dialog</li>
         <li>Code completion, navigation and quick docs for the Hubitat API in apps and drivers: built-ins like
             <code>log</code>, <code>sendEvent</code> and <code>subscribe</code>, input names as variables, and
-            auto-import for classes like <code>hubitat.device.HubAction</code>, named arguments for
+            auto-import for classes like <code>hubitat.device.HubAction</code>, Z-Wave commands
+            (<code>zwave.batteryV1.batteryGet()</code>) and Zigbee, named arguments for
             <code>input</code>, <code>sendEvent</code> and friends, and no "unused" warnings on methods the hub calls
             (needs the Groovy plugin; can be turned off in <i>Settings → Tools → Hubitat</i>)</li>
         <li>Quick docs from your hub's own API documentation (hub platform 2.5.2 or newer)</li>

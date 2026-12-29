@@ -203,6 +203,17 @@ class HubitatSourceTest {
         }
 
         @Test
+        void ignoresKeyInsideSentence() {
+            // was used as the hub address: "[bytes"
+            String text = "// free space as last reported by the hub: [bytes, at]";
+            assertNull(HubitatSource.parseComment(text, "hub"));
+            assertEquals("10.0.0.1", HubitatSource.parseComment(text + "\n// hub: 10.0.0.1", "hub"));
+            // would have updated the wrong app/driver
+            assertNull(HubitatSource.parseComment("/*\n * look up the device by id: 5\n */", "id"));
+            assertNull(HubitatSource.parseComment("// POST /verification {type: 8, email}", "type"));
+        }
+
+        @Test
         void ignoresCode() {
             assertNull(HubitatSource.parseComment("def m = [id: 5]\nsendEvent(name: 'x', id: 6)", "id"));
             assertEquals("7", HubitatSource.parseComment("def m = [id: 5]\n// id: 7", "id"));

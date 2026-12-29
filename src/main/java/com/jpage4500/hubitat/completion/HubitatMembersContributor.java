@@ -45,7 +45,7 @@ public class HubitatMembersContributor extends NonCodeMembersContributor {
 
         JavaPsiFacade facade = JavaPsiFacade.getInstance(place.getProject());
         for (String className : kind.apiClasses) {
-            PsiClass api = facade.findClass(className, HubitatStubs.scope());
+            PsiClass api = facade.findClass(className, HubitatStubs.scope(place.getProject()));
             if (api == null) continue;
             if (methods) {
                 PsiMethod[] list = name == null ? api.getMethods() : api.findMethodsByName(name, false);

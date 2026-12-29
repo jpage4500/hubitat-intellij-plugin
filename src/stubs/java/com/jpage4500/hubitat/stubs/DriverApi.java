@@ -3,6 +3,11 @@ package com.jpage4500.hubitat.stubs;
 import com.hubitat.app.ChildDeviceWrapper;
 import com.hubitat.app.DeviceWrapper;
 import hubitat.device.HubAction;
+import hubitat.device.HubMultiAction;
+import hubitat.helper.InterfaceHelper;
+import hubitat.zigbee.Zigbee;
+import hubitat.zwave.Command;
+import hubitat.zwave.Zwave;
 
 import java.util.List;
 import java.util.Map;
@@ -11,6 +16,18 @@ import java.util.Map;
 public abstract class DriverApi {
     /** the device this driver is running for */
     public DeviceWrapper device;
+
+    /** Z-Wave commands: zwave.batteryV1.batteryGet().format(), zwave.parse(description) */
+    public Zwave zwave;
+
+    /** Zigbee commands: zigbee.on(), zigbee.readAttribute(0x0006, 0x0000) */
+    public Zigbee zigbee;
+
+    /** interfaces.webSocket, interfaces.mqtt, interfaces.rawSocket, interfaces.eventStream */
+    public InterfaceHelper interfaces;
+
+    /** the hub's Z-Wave node id, eg: for an association: nodeId: [zwaveHubNodeId] */
+    public Short zwaveHubNodeId;
 
     // ---- metadata { definition(..) { .. } } ----
 
@@ -43,6 +60,28 @@ public abstract class DriverApi {
     public abstract void sendHubCommand(HubAction action);
 
     public abstract void sendHubCommand(List<HubAction> actions);
+
+    public abstract void sendHubCommand(HubMultiAction actions);
+
+    /** a map for an event, returned from parse() to send it */
+    public abstract Map<String, Object> createEvent(Map<String, Object> properties);
+
+    /** a command to send in reply, returned from parse() */
+    public abstract HubAction response(String command);
+
+    public abstract HubAction response(Command command);
+
+    public abstract HubMultiAction response(List<Object> commands);
+
+    /** the commands with a delay between each one: delayBetween(cmds, 200) */
+    public abstract List<String> delayBetween(List<String> commands, long delayMillis);
+
+    public abstract List<String> delayBetween(List<String> commands);
+
+    /** the Z-Wave command, encrypted when the device joined securely (S0 or S2) */
+    public abstract String zwaveSecureEncap(String command);
+
+    public abstract String zwaveSecureEncap(Command command);
 
     public abstract Object getParent();
 

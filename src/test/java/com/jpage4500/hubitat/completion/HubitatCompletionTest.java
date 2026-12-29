@@ -65,6 +65,12 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
             """;
 
     @Override
+    protected void setUp() throws Exception {
+        super.setUp();
+        HubitatStubsLoaderTest.loadStubs(getProject());
+    }
+
+    @Override
     protected LightProjectDescriptor getProjectDescriptor() {
         return DESCRIPTOR;
     }
@@ -171,7 +177,7 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
             assertNull(myFixture.getFile().findReferenceAt(debugLog).resolve());
             int hubAction = myFixture.getFile().getText().indexOf("HubAction");
             assertNull(myFixture.getFile().findReferenceAt(hubAction).resolve());
-            assertEmpty(HubitatStubs.importableClasses());
+            assertTrue(HubitatStubs.importableClasses(getProject()).isEmpty());
 
             state.changeCodeCompletion(true);
             assertNotNull(resolveAtCaret());
@@ -195,6 +201,66 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
         strings = myFixture.getLookupElementStrings();
         assertNotNull(strings);
         assertContainsElements(strings, "defaultValue", "required");
+    }
+
+    /** Z-Wave: zwave.<commandClass>.<command>(), the command classes zwaveEvent() takes, and their fields */
+    public void testZwave() {
+        assertResolvesTo(DRIVER, "zwa<caret>ve.batteryV1.batteryGet().format()", "DriverApi");
+        assertResolvesTo(DRIVER, "zwave.batteryV<caret>1.batteryGet().format()", "Zwave");
+        assertResolvesTo(DRIVER, "zwave.batteryV1.batteryG<caret>et().format()", "BatteryV1");
+        assertResolvesTo(DRIVER, "zwave.batteryV1.batteryGet().form<caret>at()", "Command");
+        assertResolvesTo(DRIVER, "zwave.switchMultilevelV3.switchMultilevelSet(value: 50).form<caret>at()", "Command");
+        assertResolvesTo(DRIVER, "zwave.multiChannelV3.multiChannelCmdEncap(destinationEndPoint: 1)"
+                + ".encapsul<caret>ate(zwave.basicV1.basicGet())", "MultiChannelCmdEncap");
+        assertResolvesTo(DRIVER, "zwave.par<caret>se(\"x\", [0x80: 1])", "Zwave");
+        assertResolvesTo(DRIVER, "zwaveSecure<caret>Encap(zwave.basicV1.basicGet())", "DriverApi");
+
+        String handler = DRIVER.formatted("") + """
+                def zwaveEvent(hubitat.zwave.commands.batteryv1.BatteryReport cmd) {
+                    %s
+                }
+                """;
+        assertResolvesTo(handler.formatted("cmd.batteryLev<caret>el"), "", "BatteryReport");
+
+        String imported = "import hubitat.zwave.commands.batteryv1.BatteryReport\n" + handler.replace(
+                "hubitat.zwave.commands.batteryv1.BatteryReport", "BatteryReport");
+        assertResolvesTo(imported.formatted("cmd.batteryLev<caret>el"), "", "BatteryReport");
+        assertResolvesTo(imported.replace("def zwaveEvent(BatteryReport", "def zwaveEvent(BatteryRep<caret>ort")
+                .formatted(""), "", "BatteryReport");
+    }
+
+    /** a Z-Wave command's fields are its named arguments: zwave.basicV1.basicSet(<caret>) offers value */
+    public void testZwaveNamedArguments() {
+        myFixture.configureByText("driver.groovy", DRIVER.formatted("zwave.basicV1.basicSet(<caret>)"));
+        myFixture.completeBasic();
+        List<String> strings = myFixture.getLookupElementStrings();
+        assertNotNull(strings);
+        assertContainsElements(strings, "value");
+
+        myFixture.configureByText("driver2.groovy", DRIVER.formatted("zwave.configurationV2.configurationSet(<caret>)"));
+        myFixture.completeBasic();
+        strings = myFixture.getLookupElementStrings();
+        assertNotNull(strings);
+        assertContainsElements(strings, "parameterNumber", "scaledConfigurationValue", "size");
+    }
+
+    /** the zwave.xxxV1 factory classes aren't Hubitat classes: never offered for import */
+    public void testZwaveFactoriesNotImportable() {
+        List<String> classes = HubitatStubs.importableClasses(getProject()).values().stream().flatMap(List::stream).toList();
+        for (String name : classes) {
+            assertFalse(name, name.startsWith(HubitatStubs.ZWAVE_FACTORY_PACKAGE));
+        }
+        assertContainsElements(classes, "hubitat.zwave.commands.batteryv1.BatteryReport",
+                "hubitat.zigbee.Zigbee", "hubitat.helper.HexUtils");
+    }
+
+    public void testZigbeeAndInterfaces() {
+        assertResolvesTo(DRIVER, "zigbee.readAttr<caret>ibute(0x0006, 0x0000)", "Zigbee");
+        assertResolvesTo(DRIVER, "zigbee.parseDescriptionAs<caret>Map(\"x\")", "Zigbee");
+        assertResolvesTo(DRIVER, "interfaces.webSocket.conn<caret>ect(\"ws://x\")", "WebSocket");
+        assertResolvesTo(DRIVER, "interfaces.mqtt.publi<caret>sh(\"t\", \"p\")", "Mqtt");
+        assertResolvesTo(DRIVER, "sendHubCommand(new hubitat.device.HubMultiAction([\"x\"], Protocol.ZWA<caret>VE))",
+                "Protocol");
     }
 
     /** methods the hub calls by name aren't reported as unused; others still are */
@@ -244,8 +310,9 @@ public class HubitatCompletionTest extends BasePlatformTestCase {
         // inputs only count in a Hubitat file
         assertNull(resolve("plain3.groovy", script.formatted("input \"x\", \"bool\"\n    if (<caret>x) println 1")));
 
+        // NOTE: first invocation only; a second one searches every library (IntelliJ's design), the stubs included
         myFixture.configureByText("plain4.groovy", "def action = new HubAct<caret>");
-        myFixture.complete(CompletionType.BASIC, 2);
+        myFixture.complete(CompletionType.BASIC, 1);
         List<String> strings = myFixture.getLookupElementStrings();
         if (strings != null) assertDoesntContain(strings, "HubAction");
         assertFalse(myFixture.getEditor().getDocument().getText().contains("import hubitat"));
