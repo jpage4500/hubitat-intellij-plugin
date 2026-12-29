@@ -98,6 +98,8 @@ No tool window; the only services are the persisted settings and `HubDocsService
      looked up the wrong driver and installed a duplicate.
    - `hub`/`type`/`id` are read **only from comment lines** (`//`, `*`, `/*`), preferring the
      `// hubitat start … // hubitat end` block when present, so code like `[id: 5]` can't be mistaken for a hub id.
+     Without that block the key must come first in the comment: `// reported by the hub: [bytes, at]` is a sentence,
+     and once became the hub address.
    - `parseValue(scope, key)` does the actual match via a cached regex, `(?<![A-Za-z0-9_])key\s*:` plus a quoted or
      bare value. The lookbehind is what stops `name` matching `fileName:`; single and double quotes both work.
 2. **Classify app vs. driver** — `detectType()` (`CodeType` APP/DRIVER), first hit wins, logic in `AppTypeDetector` (pure text, no IntelliJ

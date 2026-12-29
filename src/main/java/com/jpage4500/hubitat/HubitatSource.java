@@ -27,6 +27,9 @@ public final class HubitatSource {
     /** matches "library(" - a library's header block */
     private static final Pattern LIBRARY_PATTERN = Pattern.compile("(?<![A-Za-z0-9_$.])library\\s*\\(");
 
+    /** what a comment line starts with, up to its text */
+    private static final Pattern COMMENT_START_PATTERN = Pattern.compile("^\\s*(?://+|/\\*+|\\*+)\\s*");
+
     /** cache of key -> pattern used by parseValue() */
     private static final Map<String, Pattern> keyPatternMap = new ConcurrentHashMap<>();
 
@@ -131,7 +134,9 @@ public final class HubitatSource {
      * // id: 1782
      * // hubitat end
      * <p>
-     * NOTE: only comments are searched so we never pick up a value from code (eg. "[id: 5]")
+     * NOTE: only comments are searched so we never pick up a value from code (eg. "[id: 5]"). Without a
+     * "hubitat start" block, the key must also be the first thing in the comment: "// reported by the hub: [bytes, at]"
+     * is just a sentence
      */
     public static String parseComment(String text, String key) {
         if (TextUtils.isEmpty(text)) return null;
@@ -145,9 +150,11 @@ public final class HubitatSource {
         }
 
         for (String line : text.split("\n")) {
-            String trimmed = line.trim();
-            if (!TextUtils.startsWithAny(trimmed, false, "//", "*", "/*")) continue;
-            String value = parseValue(trimmed, key);
+            Matcher commentStart = COMMENT_START_PATTERN.matcher(line);
+            if (!commentStart.find()) continue;
+            String comment = line.substring(commentStart.end());
+            if (!keyPattern(key).matcher(comment).lookingAt()) continue;
+            String value = parseValue(comment, key);
             if (value != null) return value;
         }
         log.debug("parseComment: key not found: {}", key);
